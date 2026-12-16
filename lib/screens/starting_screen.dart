@@ -66,19 +66,30 @@ class _StartingScreenState extends State<StartingScreen> {
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
-        builder: (_) => HomeScreen(
-          controller: widget.controller,
-          ble: widget.ble,
-        ),
+        builder: (_) =>
+            HomeScreen(controller: widget.controller, ble: widget.ble),
       ),
     );
+  }
+
+  String? _emptyBadge(bool connected, double? liveMl) {
+    if (_cal.emptyDone) return 'Berat botol: 0 g';
+    if (!connected || liveMl == null) return null;
+    return 'Berat botol: ${liveMl.round()} g';
+  }
+
+  String? _fullBadge(bool connected, double? liveMl, int capMl) {
+    if (_cal.fullDone) {
+      return 'Kapasitas botol: ${(capMl / 1000).toStringAsFixed(2)} L';
+    }
+    if (!connected || liveMl == null) return null;
+    return 'Kapasitas botol: ${(liveMl / 1000).toStringAsFixed(2)} L';
   }
 
   @override
   Widget build(BuildContext context) {
     final ble = widget.ble;
     final controller = widget.controller;
-    final capMl = controller.capacityMl.round();
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -88,6 +99,8 @@ class _StartingScreenState extends State<StartingScreen> {
           builder: (context, _) {
             final connected = ble.isConnected;
             final liveMl = controller.weightGrams;
+            final capMl = controller.capacityMl.round();
+
             return Column(
               children: [
                 Expanded(
@@ -101,12 +114,12 @@ class _StartingScreenState extends State<StartingScreen> {
                         title: 'Botol Kosong',
                         subtitle:
                             'Letakkan botol dalam keadaan kosong di atas alat.',
-                        liveMl: connected ? liveMl : null,
+                        badgeText: _emptyBadge(connected, liveMl),
                         buttonLabel: _cal.busyEmpty
                             ? 'Merekam...'
                             : _cal.emptyDone
-                                ? 'Rekam Ulang'
-                                : 'Rekam Titik Kosong',
+                            ? 'Rekam Ulang'
+                            : 'Rekam Titik Kosong',
                         busy: _cal.busyEmpty,
                         done: _cal.emptyDone,
                         enabled: connected,
@@ -117,18 +130,14 @@ class _StartingScreenState extends State<StartingScreen> {
                       BottleSlide(
                         fraction: 1.0,
                         title: 'Botol Penuh',
-                        subtitle: _cal.fullDone
-                            ? 'Kalibrasi selesai: titik kosong 0 ml hingga penuh $capMl ml.'
-                            : 'Isi botol hingga penuh lalu letakkan di atas alat.',
-                        liveMl: connected ? liveMl : null,
-                        summaryText: _cal.fullDone
-                            ? 'Kapasitas botol: $capMl ml (${(capMl / 1000).toStringAsFixed(2)} L)'
-                            : null,
+                        subtitle:
+                            'Isi botol hingga penuh lalu letakkan di atas alat.',
+                        badgeText: _fullBadge(connected, liveMl, capMl),
                         buttonLabel: _cal.busyFull
                             ? 'Merekam...'
                             : _cal.fullDone
-                                ? 'Mulai Sekarang'
-                                : 'Rekam Titik Penuh',
+                            ? 'Mulai Sekarang'
+                            : 'Rekam Titik Penuh',
                         busy: _cal.busyFull,
                         done: _cal.fullDone,
                         enabled: connected || _cal.fullDone,

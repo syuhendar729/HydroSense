@@ -17,8 +17,7 @@ class BottleSlide extends StatelessWidget {
     required this.enabled,
     required this.onAction,
     required this.secondaryLabel,
-    this.liveMl,
-    this.summaryText,
+    this.badgeText,
     this.onSecondary,
   });
 
@@ -32,87 +31,24 @@ class BottleSlide extends StatelessWidget {
   final VoidCallback onAction;
   final VoidCallback? onSecondary;
   final String secondaryLabel;
-  final double? liveMl;
-  final String? summaryText;
+  final String? badgeText;
 
   @override
   Widget build(BuildContext context) {
     return CenteredSlide(
       children: [
-        Stack(
-          alignment: Alignment.center,
-          children: [
-            Container(
-              width: 210,
-              height: 210,
-              decoration: const BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  colors: [Color(0xFFE8F2FF), Color(0x00E8F2FF)],
-                ),
-              ),
-            ),
-            BottleView(fraction: fraction),
-          ],
-        ),
+        _BottleHero(fraction: fraction),
         const SizedBox(height: 18),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                color: AppTheme.ink,
-              ),
-            ),
-            if (done) ...[
-              const SizedBox(width: 8),
-              const Icon(Icons.check_circle, color: Color(0xFF16A34A), size: 22),
-            ],
-          ],
-        ),
+        _SlideTitle(title: title, done: done),
         const SizedBox(height: 8),
         Text(
           subtitle,
           textAlign: TextAlign.center,
           style: const TextStyle(fontSize: 13.5, color: AppTheme.muted),
         ),
-        if (liveMl != null) ...[
+        if (badgeText != null) ...[
           const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: AppTheme.card(AppTheme.surfaceSoft, 12),
-            child: Text(
-              'Berat terbaca: ${liveMl!.round()} g (${(liveMl! / 1000).toStringAsFixed(2)} L)',
-              style: const TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w700,
-                color: AppTheme.ink,
-              ),
-            ),
-          ),
-        ],
-        if (summaryText != null) ...[
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF0F7FF),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFD6E6FB)),
-            ),
-            child: Text(
-              summaryText!,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: AppTheme.blue,
-              ),
-            ),
-          ),
+          _ValueBadge(text: badgeText!, locked: done),
         ],
         const SizedBox(height: 24),
         SizedBox(
@@ -131,6 +67,90 @@ class BottleSlide extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+class _BottleHero extends StatelessWidget {
+  const _BottleHero({required this.fraction});
+
+  final double fraction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Container(
+          width: 210,
+          height: 210,
+          decoration: const BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: RadialGradient(
+              colors: [Color(0xFFE8F2FF), Color(0x00E8F2FF)],
+            ),
+          ),
+        ),
+        BottleView(fraction: fraction),
+      ],
+    );
+  }
+}
+
+class _SlideTitle extends StatelessWidget {
+  const _SlideTitle({required this.title, required this.done});
+
+  final String title;
+  final bool done;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w700,
+            color: AppTheme.ink,
+          ),
+        ),
+        if (done) ...[
+          const SizedBox(width: 8),
+          const Icon(Icons.check_circle, color: Color(0xFF16A34A), size: 22),
+        ],
+      ],
+    );
+  }
+}
+
+class _ValueBadge extends StatelessWidget {
+  const _ValueBadge({required this.text, required this.locked});
+
+  final String text;
+  final bool locked;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: locked ? const Color(0xFFF0F7FF) : AppTheme.surfaceSoft,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: locked ? const Color(0xFFD6E6FB) : AppTheme.border,
+        ),
+      ),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 13.5,
+          fontWeight: FontWeight.w700,
+          color: locked ? AppTheme.blue : AppTheme.ink,
+        ),
+      ),
     );
   }
 }

@@ -28,20 +28,20 @@ class InfoBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final (bg, accent, fg) = switch (tone) {
       BannerTone.info => (
-          const Color(0xFFEEF4FF),
-          const Color(0xFF3B82F6),
-          const Color(0xFF1E3A8A)
-        ),
+        const Color(0xFFEEF4FF),
+        const Color(0xFF3B82F6),
+        const Color(0xFF1E3A8A),
+      ),
       BannerTone.warning => (
-          const Color(0xFFFFF8E6),
-          const Color(0xFFF5A524),
-          const Color(0xFF7A4B00)
-        ),
+        const Color(0xFFFFF8E6),
+        const Color(0xFFF5A524),
+        const Color(0xFF7A4B00),
+      ),
       BannerTone.error => (
-          const Color(0xFFFFF1F0),
-          const Color(0xFFE5484D),
-          const Color(0xFF8E1B1F)
-        ),
+        const Color(0xFFFFF1F0),
+        const Color(0xFFE5484D),
+        const Color(0xFF8E1B1F),
+      ),
     };
 
     return Container(
@@ -60,16 +60,24 @@ class InfoBanner extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title,
-                    style: TextStyle(
-                        fontSize: 14, fontWeight: FontWeight.w600, color: fg)),
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: fg,
+                  ),
+                ),
                 if (subtitle != null) ...[
                   const SizedBox(height: 2),
-                  Text(subtitle!,
-                      style: TextStyle(
-                          fontSize: 13,
-                          height: 1.35,
-                          color: fg.withValues(alpha: 0.85))),
+                  Text(
+                    subtitle!,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.35,
+                      color: fg.withValues(alpha: 0.85),
+                    ),
+                  ),
                 ],
               ],
             ),
@@ -106,9 +114,9 @@ class BluetoothBanner extends StatelessWidget {
           title: 'Bluetooth HP belum menyala',
           subtitle: canTurnOn
               ? 'Nyalakan Bluetooth agar aplikasi bisa terhubung ke botol '
-                  'HydroSense. Koneksi akan tersambung otomatis.'
+                    'HydroSense. Koneksi akan tersambung otomatis.'
               : 'Buka Pengaturan > Bluetooth (atau Control Center) lalu '
-                  'aktifkan. Koneksi akan tersambung otomatis.',
+                    'aktifkan. Koneksi akan tersambung otomatis.',
           actionLabel: canTurnOn ? 'Nyalakan' : null,
           onAction: ble.turnOnBluetooth,
         );

@@ -1,7 +1,6 @@
 // Program utama ESP32 HydroSense: inisialisasi modul, proses perintah BLE, dan loop sensor.
 #include <Arduino.h>
 #include <Preferences.h>
-#include <ctype.h>
 #include <string.h>
 
 #include "ble_link.h"
@@ -11,66 +10,56 @@
 
 namespace {
 
-Preferences prefs;
+Preferences preferences;
 
-// Membuang spasi di awal dan akhir string perintah.
-char* trimWhitespace(char* text) {
-  size_t len = strlen(text);
-  while (len > 0 && isspace((unsigned char)text[len - 1])) {
-    len--;
-    text[len] = '\0';
-  }
-  while (*text && isspace((unsigned char)*text)) {
-    text++;
-  }
-  return text;
-}
-
-// Menjalankan perintah kontrol dari Serial atau BLE.
-void handleCommand(char* rawCmd) {
-  char* cmd = trimWhitespace(rawCmd);
-  if (!*cmd) {
+// Menjalankan perintah kontrol dari aplikasi BLE.
+void handleCommand(const char* command) {
+  if (!command || !*command) {
     return;
   }
 
-  if (strcasecmp(cmd, "T") == 0 || strcasecmp(cmd, "TARE") == 0) {
+  if (strcasecmp(command, "T") == 0 || strcasecmp(command, "TARE") == 0) {
     tareScale();
-  } else if (strcasecmp(cmd, "CAL") == 0) {
+  } else if (strcasecmp(command, "CAL") == 0) {
     calibrateScale();
-  } else if (strcasecmp(cmd, "RESETCAL") == 0) {
+  } else if (strcasecmp(command, "RESETCAL") == 0) {
     resetCalibration();
-  } else if (strcasecmp(cmd, "STATUS") == 0) {
+  } else if (strcasecmp(command, "STATUS") == 0) {
     publishWeight();
-  } else if (strncasecmp(cmd, "SYNC:", 5) == 0) {
-    uint32_t seq = strtoul(cmd + 5, nullptr, 10);
-    syncDrinkLog(seq);
-  } else if (strncasecmp(cmd, "TIME:", 5) == 0) {
-    uint32_t epoch = strtoul(cmd + 5, nullptr, 10);
-    setEpochTime(epoch);
+  } else if (strncasecmp(command, "SYNC:", 5) == 0) {
+    uint32_t lastSequence = strtoul(command + 5, nullptr, 10);
+    syncDrinkLog(lastSequence);
+  } else if (strncasecmp(command, "TIME:", 5) == 0) {
+    uint32_t epochSeconds = strtoul(command + 5, nullptr, 10);
+    setEpochTime(epochSeconds);
   }
 }
 
 // Mengatur pola kedip LED sesuai status koneksi BLE dan error sensor.
-void updateLed() {
-  static uint32_t lastToggle = 0;
-  static bool     ledOn      = false;
+void updateLedIndicator() {
+  static uint32_t lastToggleMs = 0;
+  static bool     isLedOn      = false;
 
   if (isBleConnected() && !isScaleError()) {
-    ledOn = false;
+    isLedOn = false;
     digitalWrite(PIN_LED, LOW);
     return;
   }
 
-  uint32_t interval = LED_BLINK_MS;
+  uint32_t blinkIntervalMs = LED_BLINK_INTERVAL_MS;
   if (isScaleError()) {
-    interval = LED_ERROR_BLINK_MS;
+    blinkIntervalMs = LED_ERROR_BLINK_INTERVAL_MS;
   }
 
-  uint32_t now = millis();
-  if (now - lastToggle >= interval) {
-    lastToggle = now;
-    ledOn      = !ledOn;
-    digitalWrite(PIN_LED, ledOn ? HIGH : LOW);
+  uint32_t currentMs = millis();
+  if (currentMs - lastToggleMs >= blinkIntervalMs) {
+    lastToggleMs = currentMs;
+    isLedOn      = !isLedOn;
+    if (isLedOn) {
+      digitalWrite(PIN_LED, HIGH);
+    } else {
+      digitalWrite(PIN_LED, LOW);
+    }
   }
 }
 
@@ -79,27 +68,27 @@ void updateLed() {
 void setup() {
   pinMode(PIN_LED, OUTPUT);
 
-  prefs.begin(PREFS_NAMESPACE, false);
-  uint32_t bootId = prefs.getULong("boot", 0) + 1;
-  prefs.putULong("boot", bootId);
+  preferences.begin(PREFS_NAMESPACE, false);
+  uint32_t bootId = preferences.getULong("boot", 0) + 1;
+  preferences.putULong("boot", bootId);
 
   initDrinkLog(bootId);
-  setupScale(prefs);
+  setupScale();
   setupBle();
 }
 
 void loop() {
-  char bleCmd[CMD_MAX_LEN];
-  while (popBleCommand(bleCmd, sizeof(bleCmd))) {
-    handleCommand(bleCmd);
+  char bleCommand[COMMAND_MAX_LENGTH];
+  while (popBleCommand(bleCommand, sizeof(bleCommand))) {
+    handleCommand(bleCommand);
   }
 
-  static uint32_t lastRead = 0;
-  uint32_t now = millis();
-  if (now - lastRead >= READ_MS) {
-    lastRead = now;
+  static uint32_t lastSensorReadMs = 0;
+  uint32_t currentMs = millis();
+  if (currentMs - lastSensorReadMs >= SENSOR_READ_INTERVAL_MS) {
+    lastSensorReadMs = currentMs;
     pollScale();
   }
 
-  updateLed();
+  updateLedIndicator();
 }

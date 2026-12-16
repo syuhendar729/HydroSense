@@ -71,30 +71,32 @@ class HomeTab extends StatelessWidget {
                     subtitle: 'Cek kabel HX711 pada ESP32.',
                   ),
                 Expanded(
-                  child: Center(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: SizedBox(
-                        width: MediaQuery.of(context).size.width - 40,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _BottleSection(
-                              fraction: fraction,
-                              capacity: capacity,
-                              remaining: remaining,
-                            ),
-                            const SizedBox(height: 16),
-                            if (ble.isConnected && controller.isLifted)
-                              const _LiftedBadge(),
-                            DailyProgressCard(
-                              todayMl: controller.totalForDay(DateTime.now()),
-                              goalMl: HydrationController.dailyGoalMl,
-                              lastDrink: controller.history.isEmpty
-                                  ? null
-                                  : controller.history.last,
-                            ),
-                          ],
+                  child: LayoutBuilder(
+                    builder: (_, constraints) => Center(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: SizedBox(
+                          width: constraints.maxWidth,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _BottleSection(
+                                fraction: fraction,
+                                capacity: capacity,
+                                remaining: remaining,
+                              ),
+                              const SizedBox(height: 16),
+                              if (ble.isConnected && controller.isLifted)
+                                const _LiftedBadge(),
+                              DailyProgressCard(
+                                todayMl: controller.totalForDay(DateTime.now()),
+                                goalMl: HydrationController.dailyGoalMl,
+                                lastDrink: controller.history.isEmpty
+                                    ? null
+                                    : controller.history.last,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),

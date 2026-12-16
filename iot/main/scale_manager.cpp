@@ -1,4 +1,4 @@
-// Implementasi pembacaan HX711 langsung (tanpa filter EMA), kalibrasi 2 titik, dan deteksi minum.
+// Implementasi pembacaan HX711 langsung, kalibrasi 2 titik, dan deteksi minum.
 #include "scale_manager.h"
 #include "ble_link.h"
 #include "config.h"
@@ -10,69 +10,97 @@ namespace {
 
 HX711 scale;
 
-float currentG    = 0.0f;
-float prevG       = 0.0f;
-float baseG       = 0.0f;
-int   stableCount = 0;
-int   failCount   = 0;
+float currentWeightGrams      = 0.0f;
+float previousWeightGrams     = 0.0f;
+float baselineWeightGrams     = 0.0f;
+long  initialEmptyOffset      = 0;
+int   consecutiveStableReads  = 0;
+int   consecutiveReadFailures = 0;
 
-bool hasBase       = false;
-bool stableHandled = false;
-bool isStable      = false;
-bool isLifted      = false;
-bool sensorErr     = false;
+bool hasBaselineWeight   = false;
+bool isDrinkEventHandled = false;
+bool isWeightStable      = false;
+bool isBottleLifted      = false;
+bool hasSensorError      = false;
 
-// Membandingkan berat stabil terbaru dengan baseline untuk mendeteksi minum/isi ulang.
-void checkDrink(float g) {
-  if (!hasBase) {
-    baseG   = g;
-    hasBase = true;
+// Membandingkan berat stabil terbaru dengan baseline untuk mendeteksi minum atau isi ulang.
+void evaluateDrinkEvent(float stableWeightGrams) {
+  if (!hasBaselineWeight) {
+    baselineWeightGrams = stableWeightGrams;
+    hasBaselineWeight   = true;
     return;
   }
 
-  float delta = g - baseG;
-  if (delta <= -MIN_DRINK_G) {
-    emitDrink(g, (int32_t)delta);
-    baseG = g;
-  } else if (delta >= MIN_DRINK_G) {
-    baseG = g;
+  float weightDelta = stableWeightGrams - baselineWeightGrams;
+  if (weightDelta <= -MIN_DRINK_GRAMS) {
+    emitDrink(stableWeightGrams, (int32_t)weightDelta);
+    baselineWeightGrams = stableWeightGrams;
+  } else if (weightDelta >= MIN_DRINK_GRAMS) {
+    baselineWeightGrams = stableWeightGrams;
   }
 }
 
-// Mereset skala ke DEFAULT_SCALE dan melakukan tare awal.
+// Mereset skala ke DEFAULT_SCALE dan melakukan tare ke titik nol saat ini.
 void resetAndTareSensor() {
   scale.set_scale(DEFAULT_SCALE);
-  scale.tare(HX711_SAMPLES);
+  scale.tare(HX711_SAMPLE_COUNT);
+}
+
+// Menyetel ulang seluruh state pembacaan berat dan stabilitas.
+void resetReadingState(float weightGrams, bool baselineReady) {
+  currentWeightGrams     = weightGrams;
+  previousWeightGrams    = weightGrams;
+  baselineWeightGrams    = weightGrams;
+  hasBaselineWeight      = baselineReady;
+  isBottleLifted         = false;
+  consecutiveStableReads = 0;
+  isDrinkEventHandled    = false;
 }
 
 } // namespace
 
-void setupScale(Preferences& prefsRef) {
-  (void)prefsRef;
+void setupScale() {
   scale.begin(PIN_HX711_DT, PIN_HX711_SCK);
   scale.set_scale(DEFAULT_SCALE);
 
-  unsigned long tareStart = millis();
-  while (!scale.is_ready() && (millis() - tareStart < BOOT_TARE_TIMEOUT_MS)) {
+  unsigned long tareStartMs = millis();
+  while (!scale.is_ready() && (millis() - tareStartMs < BOOT_TARE_TIMEOUT_MS)) {
     delay(10);
   }
+
   if (scale.is_ready()) {
-    scale.tare(HX711_SAMPLES);
+    scale.tare(HX711_SAMPLE_COUNT);
+    initialEmptyOffset = scale.get_offset();
   }
 }
 
 bool isScaleError() {
-  return sensorErr;
+  return hasSensorError;
 }
 
 void publishWeight() {
-  char buf[48];
-  snprintf(buf, sizeof(buf), "W:%.1f,S:%d,L:%d,E:%d",
-           currentG,
-           isStable ? 1 : 0,
-           isLifted ? 1 : 0,
-           sensorErr ? 1 : 0);
-  sendBleStatus(buf);
+  int stableFlag = 0;
+  if (isWeightStable) {
+    stableFlag = 1;
+  }
+
+  int liftedFlag = 0;
+  if (isBottleLifted) {
+    liftedFlag = 1;
+  }
+
+  int errorFlag = 0;
+  if (hasSensorError) {
+    errorFlag = 1;
+  }
+
+  char statusPayload[48];
+  snprintf(statusPayload, sizeof(statusPayload), "W:%.1f,S:%d,L:%d,E:%d",
+           currentWeightGrams,
+           stableFlag,
+           liftedFlag,
+           errorFlag);
+  sendBleStatus(statusPayload);
 }
 
 void tareScale() {
@@ -82,14 +110,7 @@ void tareScale() {
   }
 
   resetAndTareSensor();
-
-  currentG      = 0.0f;
-  prevG         = 0.0f;
-  baseG         = 0.0f;
-  hasBase       = true;
-  isLifted      = false;
-  stableCount   = 0;
-  stableHandled = false;
+  resetReadingState(0.0f, true);
 
   sendBleStatus("TARE_OK");
   delay(20);
@@ -102,23 +123,17 @@ void calibrateScale() {
     return;
   }
 
-  float fullMl = scale.get_units(HX711_SAMPLES);
-  if (fullMl < MIN_FULL_BOTTLE_G) {
+  float fullBottleMl = scale.get_units(HX711_SAMPLE_COUNT);
+  if (fullBottleMl <= 0.0f) {
     sendBleStatus("CAL_FAIL");
     return;
   }
 
-  currentG      = fullMl;
-  prevG         = fullMl;
-  baseG         = fullMl;
-  hasBase       = true;
-  isLifted      = false;
-  stableCount   = 0;
-  stableHandled = false;
+  resetReadingState(fullBottleMl, true);
 
-  char msg[32];
-  snprintf(msg, sizeof(msg), "CAL_OK:%.1f", fullMl);
-  sendBleStatus(msg);
+  char calPayload[32];
+  snprintf(calPayload, sizeof(calPayload), "CAL_OK:%.1f", fullBottleMl);
+  sendBleStatus(calPayload);
   delay(20);
   publishWeight();
 }
@@ -126,17 +141,13 @@ void calibrateScale() {
 void resetCalibration() {
   if (scale.wait_ready_timeout(CAL_WAIT_TIMEOUT_MS)) {
     resetAndTareSensor();
+    initialEmptyOffset = scale.get_offset();
   } else {
     scale.set_scale(DEFAULT_SCALE);
+    scale.set_offset(initialEmptyOffset);
   }
 
-  currentG      = 0.0f;
-  prevG         = 0.0f;
-  baseG         = 0.0f;
-  hasBase       = false;
-  isLifted      = false;
-  stableCount   = 0;
-  stableHandled = false;
+  resetReadingState(0.0f, false);
 
   sendBleStatus("RESETCAL_OK");
   delay(20);
@@ -145,9 +156,9 @@ void resetCalibration() {
 
 void pollScale() {
   if (!scale.is_ready()) {
-    failCount++;
-    if (failCount >= SENSOR_FAIL_LIMIT && !sensorErr) {
-      sensorErr = true;
+    consecutiveReadFailures++;
+    if (consecutiveReadFailures >= SENSOR_FAIL_LIMIT && !hasSensorError) {
+      hasSensorError = true;
       if (isBleConnected()) {
         publishWeight();
       }
@@ -155,18 +166,18 @@ void pollScale() {
     return;
   }
 
-  failCount = 0;
-  sensorErr = false;
+  consecutiveReadFailures = 0;
+  hasSensorError          = false;
 
-  float berat = scale.get_units(HX711_SAMPLES);
+  float measuredGrams = scale.get_units(HX711_SAMPLE_COUNT);
 
-  if (berat < LIFT_THRESHOLD_G) {
-    isLifted      = true;
-    isStable      = false;
-    stableCount   = 0;
-    stableHandled = false;
-    currentG      = 0.0f;
-    prevG         = berat;
+  if (measuredGrams < LIFT_THRESHOLD_GRAMS) {
+    isBottleLifted         = true;
+    isWeightStable         = false;
+    consecutiveStableReads = 0;
+    isDrinkEventHandled    = false;
+    currentWeightGrams     = 0.0f;
+    previousWeightGrams    = measuredGrams;
 
     if (isBleConnected()) {
       publishWeight();
@@ -174,27 +185,27 @@ void pollScale() {
     return;
   }
 
-  isLifted = false;
-  if (berat < 0.0f) {
-    currentG = 0.0f;
+  isBottleLifted = false;
+  if (measuredGrams < 0.0f) {
+    currentWeightGrams = 0.0f;
   } else {
-    currentG = berat;
+    currentWeightGrams = measuredGrams;
   }
 
-  if (fabs(berat - prevG) <= STABLE_BAND_G) {
-    stableCount++;
-    isStable = (stableCount >= STABLE_NEED);
-    if (isStable && !stableHandled) {
-      stableHandled = true;
-      checkDrink(currentG);
+  if (fabs(measuredGrams - previousWeightGrams) <= STABLE_TOLERANCE_GRAMS) {
+    consecutiveStableReads++;
+    isWeightStable = (consecutiveStableReads >= STABLE_READS_REQUIRED);
+    if (isWeightStable && !isDrinkEventHandled) {
+      isDrinkEventHandled = true;
+      evaluateDrinkEvent(currentWeightGrams);
     }
   } else {
-    stableCount   = 0;
-    isStable      = false;
-    stableHandled = false;
+    consecutiveStableReads = 0;
+    isWeightStable         = false;
+    isDrinkEventHandled    = false;
   }
 
-  prevG = berat;
+  previousWeightGrams = measuredGrams;
 
   if (isBleConnected()) {
     publishWeight();

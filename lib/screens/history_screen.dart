@@ -6,15 +6,27 @@ import '../widgets/today_summary.dart';
 import '../widgets/week_chart.dart';
 
 const _months = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'Mei',
+  'Jun',
+  'Jul',
+  'Agu',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Des',
 ];
 
 String _dayTitle(DateTime d) {
   final now = DateTime.now();
-  final diff = DateTime(now.year, now.month, now.day)
-      .difference(DateTime(d.year, d.month, d.day))
-      .inDays;
+  final diff = DateTime(
+    now.year,
+    now.month,
+    now.day,
+  ).difference(DateTime(d.year, d.month, d.day)).inDays;
   if (diff == 0) return 'Hari ini';
   if (diff == 1) return 'Kemarin';
   return '${weekDays[d.weekday - 1]}, ${d.day} ${_months[d.month - 1]}';

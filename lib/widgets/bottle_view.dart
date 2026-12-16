@@ -62,23 +62,24 @@ class _BottlePainter extends CustomPainter {
     );
   }
 
-  Paint _metal(Rect r, {bool light = false}) => Paint()
-    ..shader = LinearGradient(
-      colors: light
-          ? const [
-              Color(0xFF9AA8B4),
-              Color(0xFFE3EAF0),
-              Color(0xFFB4C0CB),
-              Color(0xFF7C8A96),
-            ]
-          : const [
-              Color(0xFF3F505C),
-              Color(0xFF8FA1AE),
-              Color(0xFF55656F),
-              Color(0xFF2E3B44),
-            ],
-      stops: const [0, 0.3, 0.7, 1],
-    ).createShader(r);
+  Paint _metal(Rect r, {bool light = false}) =>
+      Paint()
+        ..shader = LinearGradient(
+          colors: light
+              ? const [
+                  Color(0xFF9AA8B4),
+                  Color(0xFFE3EAF0),
+                  Color(0xFFB4C0CB),
+                  Color(0xFF7C8A96),
+                ]
+              : const [
+                  Color(0xFF3F505C),
+                  Color(0xFF8FA1AE),
+                  Color(0xFF55656F),
+                  Color(0xFF2E3B44),
+                ],
+          stops: const [0, 0.3, 0.7, 1],
+        ).createShader(r);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -139,13 +140,25 @@ class _BottlePainter extends CustomPainter {
     );
     _paintHighlight(
       canvas,
-      RRect.fromLTRBR(0.12 * w, 0.33 * h, 0.21 * w, 0.90 * h, Radius.circular(0.045 * w)),
+      RRect.fromLTRBR(
+        0.12 * w,
+        0.33 * h,
+        0.21 * w,
+        0.90 * h,
+        Radius.circular(0.045 * w),
+      ),
       0.8,
       0.08,
     );
     _paintHighlight(
       canvas,
-      RRect.fromLTRBR(0.80 * w, 0.38 * h, 0.84 * w, 0.86 * h, Radius.circular(0.02 * w)),
+      RRect.fromLTRBR(
+        0.80 * w,
+        0.38 * h,
+        0.84 * w,
+        0.86 * h,
+        Radius.circular(0.02 * w),
+      ),
       0.3,
       0.03,
     );
@@ -159,12 +172,26 @@ class _BottlePainter extends CustomPainter {
         ..color = const Color(0x808FA8C4),
     );
 
-    final collar = RRect.fromLTRBR(0.30 * w, 0.072 * h, 0.70 * w, 0.105 * h, const Radius.circular(4));
+    final collar = RRect.fromLTRBR(
+      0.30 * w,
+      0.072 * h,
+      0.70 * w,
+      0.105 * h,
+      const Radius.circular(4),
+    );
     canvas.drawRRect(collar, _metal(collar.outerRect, light: true));
 
-    final cap = RRect.fromLTRBR(0.28 * w, 0, 0.72 * w, 0.08 * h, const Radius.circular(6));
+    final cap = RRect.fromLTRBR(
+      0.28 * w,
+      0,
+      0.72 * w,
+      0.08 * h,
+      const Radius.circular(6),
+    );
     canvas.drawRRect(cap, _metal(cap.outerRect));
-    final ridge = Paint()..strokeWidth = 1..color = const Color(0x1F000000);
+    final ridge = Paint()
+      ..strokeWidth = 1
+      ..color = const Color(0x1F000000);
     for (var i = 1; i < 10; i++) {
       final x = cap.left + cap.width * i / 10;
       canvas.drawLine(Offset(x, 0.014 * h), Offset(x, 0.066 * h), ridge);

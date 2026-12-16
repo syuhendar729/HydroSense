@@ -9,54 +9,54 @@
 
 namespace {
 
-BLECharacteristic* chStatus = nullptr;
-BLECharacteristic* chLog    = nullptr;
-volatile bool connected     = false;
+BLECharacteristic* statusCharacteristic = nullptr;
+BLECharacteristic* logCharacteristic    = nullptr;
+volatile bool      isClientConnected    = false;
 
-char cmdQueue[CMD_Q_SIZE][CMD_MAX_LEN];
-int cmdHead  = 0;
-int cmdTail  = 0;
-int cmdCount = 0;
-portMUX_TYPE cmdMux = portMUX_INITIALIZER_UNLOCKED;
+char         commandQueue[COMMAND_QUEUE_SIZE][COMMAND_MAX_LENGTH];
+int          queueHeadIndex = 0;
+int          queueTailIndex = 0;
+int          queueItemCount = 0;
+portMUX_TYPE queueMutex     = portMUX_INITIALIZER_UNLOCKED;
 
 // Menangani perubahan status koneksi klien BLE.
-class ServerCB : public BLEServerCallbacks {
+class ServerCallbacks : public BLEServerCallbacks {
   void onConnect(BLEServer*) override {
-    connected = true;
+    isClientConnected = true;
   }
 
   void onDisconnect(BLEServer*) override {
-    connected = false;
+    isClientConnected = false;
     BLEDevice::startAdvertising();
   }
 };
 
 // Menerima perintah tulis dari aplikasi dan memasukkannya ke antrean.
-class ControlCB : public BLECharacteristicCallbacks {
-  void onWrite(BLECharacteristic* c) override {
-    String v = c->getValue();
-    if (!v.length()) {
+class ControlCallbacks : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic* characteristic) override {
+    String incomingValue = characteristic->getValue();
+    if (!incomingValue.length()) {
       return;
     }
 
-    portENTER_CRITICAL(&cmdMux);
-    if (cmdCount < CMD_Q_SIZE) {
-      strncpy(cmdQueue[cmdTail], v.c_str(), CMD_MAX_LEN - 1);
-      cmdQueue[cmdTail][CMD_MAX_LEN - 1] = '\0';
-      cmdTail = (cmdTail + 1) % CMD_Q_SIZE;
-      cmdCount++;
+    portENTER_CRITICAL(&queueMutex);
+    if (queueItemCount < COMMAND_QUEUE_SIZE) {
+      strncpy(commandQueue[queueTailIndex], incomingValue.c_str(), COMMAND_MAX_LENGTH - 1);
+      commandQueue[queueTailIndex][COMMAND_MAX_LENGTH - 1] = '\0';
+      queueTailIndex = (queueTailIndex + 1) % COMMAND_QUEUE_SIZE;
+      queueItemCount++;
     }
-    portEXIT_CRITICAL(&cmdMux);
+    portEXIT_CRITICAL(&queueMutex);
   }
 };
 
 // Mengirim notifikasi BLE jika klien terhubung dan characteristic tersedia.
-void notifyChar(BLECharacteristic* ch, const char* msg) {
-  if (!connected || !ch || !msg) {
+void notifyCharacteristic(BLECharacteristic* characteristic, const char* message) {
+  if (!isClientConnected || !characteristic || !message) {
     return;
   }
-  ch->setValue(msg);
-  ch->notify();
+  characteristic->setValue(message);
+  characteristic->notify();
 }
 
 } // namespace
@@ -64,58 +64,58 @@ void notifyChar(BLECharacteristic* ch, const char* msg) {
 void setupBle() {
   BLEDevice::init(BLE_DEVICE_NAME);
 
-  BLEServer* srv = BLEDevice::createServer();
-  srv->setCallbacks(new ServerCB());
+  BLEServer* server = BLEDevice::createServer();
+  server->setCallbacks(new ServerCallbacks());
 
-  BLEService* svc = srv->createService(SERVICE_UUID);
+  BLEService* service = server->createService(SERVICE_UUID);
 
-  chStatus = svc->createCharacteristic(
+  statusCharacteristic = service->createCharacteristic(
       CHAR_STATUS,
       BLECharacteristic::PROPERTY_NOTIFY | BLECharacteristic::PROPERTY_READ);
-  chStatus->addDescriptor(new BLE2902());
+  statusCharacteristic->addDescriptor(new BLE2902());
 
-  chLog = svc->createCharacteristic(
+  logCharacteristic = service->createCharacteristic(
       CHAR_LOG,
       BLECharacteristic::PROPERTY_NOTIFY | BLECharacteristic::PROPERTY_READ);
-  chLog->addDescriptor(new BLE2902());
+  logCharacteristic->addDescriptor(new BLE2902());
 
-  BLECharacteristic* chCtrl = svc->createCharacteristic(
+  BLECharacteristic* controlCharacteristic = service->createCharacteristic(
       CHAR_CONTROL,
       BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR);
-  chCtrl->setCallbacks(new ControlCB());
+  controlCharacteristic->setCallbacks(new ControlCallbacks());
 
-  svc->start();
+  service->start();
 
-  BLEAdvertising* adv = BLEDevice::getAdvertising();
-  adv->addServiceUUID(SERVICE_UUID);
-  adv->setScanResponse(true);
-  adv->setMinPreferred(BLE_MIN_INTERVAL);
-  adv->setMinPreferred(BLE_MAX_INTERVAL);
+  BLEAdvertising* advertising = BLEDevice::getAdvertising();
+  advertising->addServiceUUID(SERVICE_UUID);
+  advertising->setScanResponse(true);
+  advertising->setMinPreferred(BLE_MIN_INTERVAL);
+  advertising->setMinPreferred(BLE_MAX_INTERVAL);
   BLEDevice::startAdvertising();
 }
 
 bool isBleConnected() {
-  return connected;
+  return isClientConnected;
 }
 
-void sendBleStatus(const char* msg) {
-  notifyChar(chStatus, msg);
+void sendBleStatus(const char* message) {
+  notifyCharacteristic(statusCharacteristic, message);
 }
 
-void sendBleLog(const char* msg) {
-  notifyChar(chLog, msg);
+void sendBleLog(const char* message) {
+  notifyCharacteristic(logCharacteristic, message);
 }
 
-bool popBleCommand(char* outCmd, size_t outSize) {
-  portENTER_CRITICAL(&cmdMux);
-  bool hasCommand = (cmdCount > 0);
+bool popBleCommand(char* outCommand, size_t outSize) {
+  portENTER_CRITICAL(&queueMutex);
+  bool hasCommand = (queueItemCount > 0);
   if (hasCommand) {
-    strncpy(outCmd, cmdQueue[cmdHead], outSize - 1);
-    outCmd[outSize - 1] = '\0';
-    cmdHead = (cmdHead + 1) % CMD_Q_SIZE;
-    cmdCount--;
+    strncpy(outCommand, commandQueue[queueHeadIndex], outSize - 1);
+    outCommand[outSize - 1] = '\0';
+    queueHeadIndex = (queueHeadIndex + 1) % COMMAND_QUEUE_SIZE;
+    queueItemCount--;
   }
-  portEXIT_CRITICAL(&cmdMux);
+  portEXIT_CRITICAL(&queueMutex);
 
   return hasCommand;
 }

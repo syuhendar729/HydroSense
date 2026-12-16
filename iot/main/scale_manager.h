@@ -1,10 +1,8 @@
 // Manajemen sensor load cell HX711, kalibrasi, dan deteksi minum.
 #pragma once
 
-#include <Preferences.h>
-
-// Menginisialisasi HX711, memuat kalibrasi, dan tare awal jika belum dikalibrasi.
-void setupScale(Preferences& prefsRef);
+// Menginisialisasi HX711, menyetel skala bawaan, dan melakukan tare awal.
+void setupScale();
 
 // Membaca sensor secara berkala, memperbarui status stabil, dan cek event minum.
 void pollScale();

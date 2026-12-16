@@ -41,41 +41,44 @@ class ResetScreen extends StatelessWidget {
   }
 
   Future<void> _clearHistory(BuildContext context) async {
-    final messenger = ScaffoldMessenger.of(context);
     final ok = await _confirm(
       context,
       title: 'Hapus data minum?',
-      message: 'Semua ${controller.history.length} catatan minum akan '
+      message:
+          'Semua ${controller.history.length} catatan minum akan '
           'dihapus permanen dan tidak bisa dikembalikan.',
       action: 'Hapus Data',
     );
     if (!ok) return;
     await controller.clearHistory();
-    messenger.showSnackBar(
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Data minum berhasil dihapus')),
     );
   }
 
   Future<void> _resetAll(BuildContext context) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final navigator = Navigator.of(context);
     final ok = await _confirm(
       context,
       title: 'Reset keseluruhan?',
-      message: 'Seluruh data riwayat minum, pengaturan, koneksi tersimpan, '
-          'dan kalibrasi alat akan direset lalu kembali ke kalibrasi awal.',
+      message:
+          'Penting: Copot atau angkat botol dari alat terlebih dahulu agar '
+          'alat dapat di-tare ke titik nol awal.\n\n'
+          'Seluruh data riwayat minum, pengaturan, koneksi tersimpan, dan '
+          'kalibrasi akan direset lalu kembali ke kalibrasi awal.',
       action: 'Reset Keseluruhan',
     );
     if (!ok) return;
 
     final calOk = await AppSetupService().resetAll(controller, ble);
+    if (!context.mounted) return;
     if (!calOk) {
-      messenger.showSnackBar(
+      ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Kalibrasi ESP32 gagal direset.')),
       );
     }
 
-    navigator.pushAndRemoveUntil(
+    Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(
         builder: (_) => StartingScreen(controller: controller, ble: ble),
       ),
@@ -171,10 +174,7 @@ class _ActionTile extends StatelessWidget {
             leading: Container(
               width: 40,
               height: 40,
-              decoration: BoxDecoration(
-                color: iconBg,
-                shape: BoxShape.circle,
-              ),
+              decoration: BoxDecoration(color: iconBg, shape: BoxShape.circle),
               child: Icon(icon, size: 20, color: iconColor),
             ),
             title: Text(

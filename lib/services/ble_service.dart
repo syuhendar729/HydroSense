@@ -86,6 +86,7 @@ class BleService extends ChangeNotifier {
   StreamSubscription<BluetoothConnectionState>? _connSub;
   StreamSubscription<List<int>>? _statusSub;
   StreamSubscription<List<int>>? _logSub;
+  final List<StreamSubscription<List<int>>> _extraSubs = [];
 
   bool get isConnected => status == BleStatus.connected;
 
@@ -338,7 +339,7 @@ class BleService extends ChangeNotifier {
       }
       for (final extra in extraNotifyChars) {
         await extra.setNotifyValue(true);
-        extra.onValueReceived.listen(_onAutoPacket);
+        _extraSubs.add(extra.onValueReceived.listen(_onAutoPacket));
       }
       _control = controlChar;
 
@@ -497,9 +498,6 @@ class BleService extends ChangeNotifier {
 
   Future<bool> calibrateFull() => sendCommand('CAL');
 
-  Future<bool> calibrate(double knownGrams) =>
-      sendCommand('CAL:${knownGrams.toStringAsFixed(1)}');
-
   void _onUnexpectedDisconnect() {
     if (status != BleStatus.connected) return;
     _teardown();
@@ -532,6 +530,10 @@ class BleService extends ChangeNotifier {
     await _connSub?.cancel();
     await _statusSub?.cancel();
     await _logSub?.cancel();
+    for (final s in _extraSubs) {
+      await s.cancel();
+    }
+    _extraSubs.clear();
     _connSub = _statusSub = _logSub = null;
     _control = null;
     final d = _device;

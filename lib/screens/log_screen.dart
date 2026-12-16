@@ -82,10 +82,10 @@ class _LogScreenState extends State<LogScreen> {
               final color = line.contains('] TX_ERR')
                   ? const Color(0xFFF87171)
                   : line.contains('] TX:')
-                      ? const Color(0xFF38BDF8)
-                      : line.contains('] LOG:')
-                          ? const Color(0xFF4ADE80)
-                          : const Color(0xFFE2E8F0);
+                  ? const Color(0xFF38BDF8)
+                  : line.contains('] LOG:')
+                  ? const Color(0xFF4ADE80)
+                  : const Color(0xFFE2E8F0);
               return Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Text(

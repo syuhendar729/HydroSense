@@ -12,10 +12,10 @@ class ReminderScreen extends StatelessWidget {
   static const _intervals = [30, 45, 60, 90, 120];
 
   Future<void> _apply(BuildContext context, ReminderSettings s) async {
-    final messenger = ScaffoldMessenger.of(context);
     final granted = await controller.updateSettings(s);
+    if (!context.mounted) return;
     if (!granted && s.enabled) {
-      messenger.showSnackBar(
+      ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
             'Izin notifikasi ditolak. Aktifkan lewat Pengaturan HP.',
