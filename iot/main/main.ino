@@ -18,7 +18,7 @@ void handleCommand(const char* command) {
     return;
   }
 
-  if (strcasecmp(command, "T") == 0 || strcasecmp(command, "TARE") == 0) {
+  if (strcasecmp(command, "TARE") == 0) {
     tareScale();
   } else if (strcasecmp(command, "CAL") == 0) {
     calibrateScale();
@@ -26,6 +26,14 @@ void handleCommand(const char* command) {
     resetCalibration();
   } else if (strcasecmp(command, "STATUS") == 0) {
     publishWeight();
+  } else if (strncasecmp(command, "SETCAL:", 7) == 0) {
+    char* comma = strchr(command + 7, ',');
+    if (comma) {
+      *comma = '\0';
+      long  savedOffset = strtol(command + 7, nullptr, 10);
+      float savedScale  = strtof(comma + 1, nullptr);
+      applySavedCalibration(savedOffset, savedScale);
+    }
   } else if (strncasecmp(command, "SYNC:", 5) == 0) {
     uint32_t lastSequence = strtoul(command + 5, nullptr, 10);
     syncDrinkLog(lastSequence);
@@ -73,7 +81,7 @@ void setup() {
   preferences.putULong("boot", bootId);
 
   initDrinkLog(bootId);
-  setupScale();
+  setupScale(preferences);
   setupBle();
 }
 

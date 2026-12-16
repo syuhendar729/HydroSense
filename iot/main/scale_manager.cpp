@@ -8,7 +8,8 @@
 
 namespace {
 
-HX711 scale;
+HX711        scale;
+Preferences* scalePreferences = nullptr;
 
 float currentWeightGrams      = 0.0f;
 float previousWeightGrams     = 0.0f;
@@ -46,6 +47,16 @@ void resetAndTareSensor() {
   scale.tare(HX711_SAMPLE_COUNT);
 }
 
+// Menyimpan offset dan faktor skala ke Preferences agar tahan power off.
+void saveCalibrationToFlash() {
+  if (!scalePreferences) {
+    return;
+  }
+  scalePreferences->putBool("cal_done", true);
+  scalePreferences->putLong("cal_offset", scale.get_offset());
+  scalePreferences->putFloat("cal_scale", scale.get_scale());
+}
+
 // Menyetel ulang seluruh state pembacaan berat dan stabilitas.
 void resetReadingState(float weightGrams, bool baselineReady) {
   currentWeightGrams     = weightGrams;
@@ -59,10 +70,22 @@ void resetReadingState(float weightGrams, bool baselineReady) {
 
 } // namespace
 
-void setupScale() {
+void setupScale(Preferences& prefsRef) {
+  scalePreferences = &prefsRef;
   scale.begin(PIN_HX711_DT, PIN_HX711_SCK);
-  scale.set_scale(DEFAULT_SCALE);
 
+  if (scalePreferences->getBool("cal_done", false)) {
+    float savedScale = scalePreferences->getFloat("cal_scale", DEFAULT_SCALE);
+    long  savedOffset = scalePreferences->getLong("cal_offset", 0);
+    if (fabs(savedScale) < 1e-6f) {
+      savedScale = DEFAULT_SCALE;
+    }
+    scale.set_scale(savedScale);
+    scale.set_offset(savedOffset);
+    return;
+  }
+
+  scale.set_scale(DEFAULT_SCALE);
   unsigned long tareStartMs = millis();
   while (!scale.is_ready() && (millis() - tareStartMs < BOOT_TARE_TIMEOUT_MS)) {
     delay(10);
@@ -110,6 +133,7 @@ void tareScale() {
   }
 
   resetAndTareSensor();
+  saveCalibrationToFlash();
   resetReadingState(0.0f, true);
 
   sendBleStatus("TARE_OK");
@@ -129,16 +153,48 @@ void calibrateScale() {
     return;
   }
 
+  saveCalibrationToFlash();
   resetReadingState(fullBottleMl, true);
 
   char calPayload[32];
   snprintf(calPayload, sizeof(calPayload), "CAL_OK:%.1f", fullBottleMl);
   sendBleStatus(calPayload);
   delay(20);
+
+  char backupPayload[48];
+  snprintf(backupPayload, sizeof(backupPayload), "CAL_DATA:%ld,%.2f",
+           scale.get_offset(), scale.get_scale());
+  sendBleStatus(backupPayload);
+  delay(20);
+  publishWeight();
+}
+
+void applySavedCalibration(long savedOffset, float savedScale) {
+  if (fabs(savedScale) < 1e-6f) {
+    return;
+  }
+
+  scale.set_scale(savedScale);
+  scale.set_offset(savedOffset);
+  saveCalibrationToFlash();
+
+  if (scale.wait_ready_timeout(CAL_WAIT_TIMEOUT_MS)) {
+    float measured = scale.get_units(HX711_SAMPLE_COUNT);
+    if (measured < 0.0f) {
+      measured = 0.0f;
+    }
+    resetReadingState(measured, true);
+  }
   publishWeight();
 }
 
 void resetCalibration() {
+  if (scalePreferences) {
+    scalePreferences->putBool("cal_done", false);
+    scalePreferences->remove("cal_offset");
+    scalePreferences->remove("cal_scale");
+  }
+
   if (scale.wait_ready_timeout(CAL_WAIT_TIMEOUT_MS)) {
     resetAndTareSensor();
     initialEmptyOffset = scale.get_offset();

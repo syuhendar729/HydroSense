@@ -44,6 +44,8 @@ class BleService extends ChangeNotifier {
 
   static const _savedDeviceKey = 'ble_saved_device';
   static const _autoKey = 'ble_auto_connect';
+  static const _calOffsetKey = 'ble_cal_offset';
+  static const _calScaleKey = 'ble_cal_scale';
   static const _retryDelay = Duration(seconds: 20);
   static const _btOffMessage =
       'Bluetooth HP mati. Nyalakan Bluetooth untuk menyambung.';
@@ -363,9 +365,15 @@ class BleService extends ChangeNotifier {
     }
   }
 
-  /// Sinkronkan jam ESP32, minta record minum yang tersimpan, dan minta
-  /// status berat air terkini agar level air langsung tampil.
+  /// Sinkronkan jam ESP32, pulihkan kalibrasi tersimpan bila ada,
+  /// lalu minta record minum dan status berat air terkini.
   Future<void> _syncWithDevice() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedOffset = prefs.getInt(_calOffsetKey);
+    final savedScale = prefs.getDouble(_calScaleKey);
+    if (savedOffset != null && savedScale != null) {
+      await sendCommand('SETCAL:$savedOffset,${savedScale.toStringAsFixed(2)}');
+    }
     final epoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     await sendCommand('TIME:$epoch');
     await sendCommand('SYNC:0');
@@ -425,7 +433,28 @@ class BleService extends ChangeNotifier {
       return;
     }
 
-    if (text == 'RESETCAL_OK') _resetCalWaiter?.complete(true);
+    if (text.startsWith('CAL_DATA:')) {
+      final parts = text.substring(9).split(',');
+      if (parts.length == 2) {
+        final offset = int.tryParse(parts[0].trim());
+        final scale = double.tryParse(parts[1].trim());
+        if (offset != null && scale != null) {
+          SharedPreferences.getInstance().then((prefs) {
+            prefs.setInt(_calOffsetKey, offset);
+            prefs.setDouble(_calScaleKey, scale);
+          });
+        }
+      }
+      return;
+    }
+
+    if (text == 'RESETCAL_OK') {
+      SharedPreferences.getInstance().then((prefs) {
+        prefs.remove(_calOffsetKey);
+        prefs.remove(_calScaleKey);
+      });
+      _resetCalWaiter?.complete(true);
+    }
     if (!_statusMessages.isClosed) _statusMessages.add(text);
 
     final info = switch (text) {
@@ -490,6 +519,8 @@ class BleService extends ChangeNotifier {
   Future<void> forgetSavedDevice() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_savedDeviceKey);
+    await prefs.remove(_calOffsetKey);
+    await prefs.remove(_calScaleKey);
     _savedId = null;
     await _setAuto(true);
     notifyListeners();

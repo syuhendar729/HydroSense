@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'ble_service.dart';
 import 'hydration_controller.dart';
 
-/// Mengelola alur kalibrasi 2 titik (kosong & penuh) antara BLE dan aplikasi.
+/// Mengelola alur kalibrasi 2 titik (botol kosong dan penuh).
 class CalibrationService extends ChangeNotifier {
   CalibrationService({
     required this.ble,
@@ -39,10 +39,8 @@ class CalibrationService extends ChangeNotifier {
       busyEmpty = false;
       notifyListeners();
       onMessage?.call('Gagal merekam titik kosong');
-    } else if (msg == 'CAL_OK' || msg.startsWith('CAL_OK:')) {
-      final parsed = msg.startsWith('CAL_OK:')
-          ? double.tryParse(msg.substring(7))
-          : null;
+    } else if (msg.startsWith('CAL_OK:')) {
+      final parsed = double.tryParse(msg.substring(7));
       final fullMl = (parsed != null && parsed > 0)
           ? parsed
           : HydrationController.bottleCapacityMl;
@@ -63,8 +61,7 @@ class CalibrationService extends ChangeNotifier {
   Future<void> recordEmpty() async {
     busyEmpty = true;
     notifyListeners();
-    final ok = await ble.tare();
-    if (!ok) {
+    if (!await ble.tare()) {
       busyEmpty = false;
       notifyListeners();
       onMessage?.call('Gagal mengirim perintah ke ESP32');
@@ -74,8 +71,7 @@ class CalibrationService extends ChangeNotifier {
   Future<void> recordFull() async {
     busyFull = true;
     notifyListeners();
-    final ok = await ble.calibrateFull();
-    if (!ok) {
+    if (!await ble.calibrateFull()) {
       busyFull = false;
       notifyListeners();
       onMessage?.call('Gagal mengirim perintah ke ESP32');

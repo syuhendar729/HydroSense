@@ -5,58 +5,55 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/models.dart';
+import 'drink_database_service.dart';
 import 'notification_service.dart';
 
-/// Otak aplikasi: menerima data dari ESP32 (berat + record minum), menghitung
-/// rata-rata per jam dan status, serta memicu notifikasi.
-///
-/// Deteksi minum dilakukan di firmware ESP32; aplikasi mencatat event MINUM.
+/// Mengelola data hidrasi, status minum, dan pemicu notifikasi.
 class HydrationController extends ChangeNotifier {
-  HydrationController(this._notifications);
+  HydrationController(this._notifications, [DrinkDatabaseService? db])
+    : _db = db ?? DrinkDatabaseService();
 
-  // --- Parameter ---
   static const bottleCapacityMl = 600.0;
-  static const avgWindowHours = 3; // rata-rata dihitung dari 3 jam terakhir
+  static const avgWindowHours = 3;
   static const veryEnoughPerHour = 100.0;
   static const enoughPerHour = 70.0;
+  static const dailyGoalMl = 2000.0;
   static const _notifyCooldown = Duration(minutes: 15);
   static const _maxSeenKeys = 200;
-  static const _historyDays = 90; // riwayat disimpan 90 hari
-  static const dailyGoalMl = 2000.0; // ideal 2000 ml / 24 jam
+  static const _historyDays = 90;
 
-  static const _historyKey = 'history';
   static const _settingsKey = 'reminder_settings';
   static const _seenKey = 'seen_events';
   static const _capacityKey = 'bottle_capacity_ml';
+  static const _lastWeightKey = 'last_weight_grams';
 
   final NotificationService _notifications;
+  final DrinkDatabaseService _db;
   SharedPreferences? _prefs;
   Timer? _timer;
 
   List<DrinkEntry> history = [];
   ReminderSettings settings = const ReminderSettings();
 
-  /// Berat air stabil terakhir (gram ~ ml) untuk tampilan level botol.
   double? weightGrams;
-
-  /// Berat mentah terbaru (tidak menunggu stabil) untuk layar kalibrasi.
   double? liveWeightGrams;
   bool sensorError = false;
   bool isStable = false;
   bool isLifted = false;
   double capacityMl = bottleCapacityMl;
 
-  /// Kunci event (bootId:seq) yang sudah dicatat, agar tidak dobel saat sinkron.
   final List<String> _seen = [];
-
   DrinkStatus? _lastStatus;
   DateTime? _lastNotified;
 
   /// Sisa air (ml) di botol, null bila belum ada data.
   double? get remainingMl => weightGrams?.clamp(0.0, capacityMl).toDouble();
 
+  /// Rata-rata konsumsi air per jam dalam 3 jam terakhir.
   double get averagePerHour {
-    final since = DateTime.now().subtract(const Duration(hours: avgWindowHours));
+    final since = DateTime.now().subtract(
+      const Duration(hours: avgWindowHours),
+    );
     final total = history
         .where((e) => e.time.isAfter(since))
         .fold<double>(0, (sum, e) => sum + e.ml);
@@ -85,7 +82,7 @@ class HydrationController extends ChangeNotifier {
     return groups;
   }
 
-  /// Total harian untuk [days] hari terakhir, dari yang terlama ke hari ini.
+  /// Total harian untuk [days] hari terakhir, dari terlama ke hari ini.
   List<DailyTotal> lastDays(int days) {
     final now = DateTime.now();
     return [
@@ -106,38 +103,37 @@ class HydrationController extends ChangeNotifier {
 
   Future<void> init() async {
     final prefs = _prefs = await SharedPreferences.getInstance();
-
     final cutoff = DateTime.now().subtract(const Duration(days: _historyDays));
+
     try {
-      final raw = prefs.getString(_historyKey);
-      if (raw != null) {
-        history = (jsonDecode(raw) as List)
-            .map((e) => DrinkEntry.fromJson(e as Map<String, dynamic>))
-            .where((e) => e.time.isAfter(cutoff))
-            .toList();
-      }
+      history = await _db.getRecentHistory(cutoff);
+
       final s = prefs.getString(_settingsKey);
       if (s != null) {
-        settings =
-            ReminderSettings.fromJson(jsonDecode(s) as Map<String, dynamic>);
+        settings = ReminderSettings.fromJson(
+          jsonDecode(s) as Map<String, dynamic>,
+        );
       }
       _seen.addAll(prefs.getStringList(_seenKey) ?? const []);
+
       final cap = prefs.getDouble(_capacityKey);
       if (cap != null && cap > 0) capacityMl = cap;
+
+      final lastW = prefs.getDouble(_lastWeightKey);
+      if (lastW != null && lastW >= 0) weightGrams = lastW;
     } catch (e) {
       debugPrint('Gagal memuat data tersimpan: $e');
     }
 
     _lastStatus = status;
     await _notifications.init();
-    await _notifications.requestPermission(); // reminder + notifikasi koneksi
+    await _notifications.requestPermission();
     await _reschedule();
 
     _timer = Timer.periodic(const Duration(minutes: 1), (_) => _tick());
   }
 
-  // ---------------------------------------------------------------- sensor
-
+  /// Memperbarui pembacaan sensor dari ESP32; level botol hanya diubah saat stabil.
   void onReading(SensorReading r) {
     sensorError = r.sensorError;
     isStable = r.stable;
@@ -145,10 +141,9 @@ class HydrationController extends ChangeNotifier {
 
     if (!r.sensorError && !isLifted) {
       liveWeightGrams = r.weightGrams;
-      // Hanya perbarui level air di Beranda saat pembacaan sudah stabil (atau belum ada nilai awal)
-      // agar tidak ikut turun sesaat ketika botol baru mulai diangkat/diletakkan.
       if (r.stable || weightGrams == null) {
         weightGrams = r.weightGrams;
+        _prefs?.setDouble(_lastWeightKey, r.weightGrams);
       }
     }
     notifyListeners();
@@ -161,7 +156,7 @@ class HydrationController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Event minum dari ESP32.
+  /// Mencatat event MINUM dari ESP32 dan membuang duplikat via bootId:seq.
   void onEvent(DeviceEvent e) {
     if (_seen.contains(e.key)) return;
     _seen.add(e.key);
@@ -171,7 +166,9 @@ class HydrationController extends ChangeNotifier {
     _prefs?.setStringList(_seenKey, _seen);
 
     if (e.type == 'MINUM' && e.deltaMl < 0) {
-      weightGrams = e.weightG < 0 ? 0.0 : e.weightG;
+      final w = e.weightG < 0 ? 0.0 : e.weightG;
+      weightGrams = w;
+      _prefs?.setDouble(_lastWeightKey, w);
       _addDrink(DrinkEntry(e.time, (-e.deltaMl).toDouble()));
     }
   }
@@ -180,20 +177,18 @@ class HydrationController extends ChangeNotifier {
     history
       ..add(entry)
       ..sort((a, b) => a.time.compareTo(b.time));
-    _persistHistory();
-    _reschedule(); // pengingat berikutnya dihitung dari minum terakhir
+    _db.insert(entry);
+    _reschedule();
     _evaluateStatus();
     notifyListeners();
   }
-
-  // ---------------------------------------------------------- status/notif
 
   void _tick() {
     _evaluateStatus();
     notifyListeners();
   }
 
-  /// Kirim notifikasi saat status BERUBAH menjadi "Harus minum".
+  /// Mengirim notifikasi seketika saat status berubah menjadi "Harus minum".
   void _evaluateStatus() {
     final now = status;
     final prev = _lastStatus;
@@ -203,11 +198,14 @@ class HydrationController extends ChangeNotifier {
         now != DrinkStatus.harusMinum) {
       return;
     }
+
     final t = DateTime.now();
     if (!settings.enabled || !settings.isActiveAt(t)) return;
-    if (_lastNotified != null && t.difference(_lastNotified!) < _notifyCooldown) {
+    if (_lastNotified != null &&
+        t.difference(_lastNotified!) < _notifyCooldown) {
       return;
     }
+
     _lastNotified = t;
     _notifications.showNow(
       'Harus minum 💧',
@@ -217,13 +215,11 @@ class HydrationController extends ChangeNotifier {
   }
 
   Future<void> _reschedule() => _notifications.scheduleReminders(
-        settings,
-        history.isEmpty ? DateTime.now() : history.last.time,
-      );
+    settings,
+    history.isEmpty ? DateTime.now() : history.last.time,
+  );
 
-  // ------------------------------------------------------------ pengaturan
-
-  /// Mengembalikan false bila pengguna menolak izin notifikasi.
+  /// Menyimpan pengaturan pengingat; mengembalikan false jika izin ditolak.
   Future<bool> updateSettings(ReminderSettings s) async {
     final turningOn = s.enabled && !settings.enabled;
     settings = s;
@@ -235,18 +231,16 @@ class HydrationController extends ChangeNotifier {
     return granted;
   }
 
-  /// Hapus semua catatan minum. Kunci event (_seen) sengaja dipertahankan
-  /// agar record yang masih ada di buffer ESP32 tidak muncul lagi saat
-  /// sinkronisasi berikutnya.
+  /// Menghapus seluruh catatan minum (kunci _seen dipertahankan agar tidak duplikat).
   Future<void> clearHistory() async {
     history = [];
-    await _prefs?.remove(_historyKey);
-    _lastStatus = status; // hindari notifikasi palsu akibat perubahan status
+    await _db.clearAll();
+    _lastStatus = status;
     await _reschedule();
     notifyListeners();
   }
 
-  /// Kembalikan pengaturan pengingat ke bawaan.
+  /// Mengembalikan pengaturan pengingat ke bawaan.
   Future<void> resetReminderSettings() async {
     settings = const ReminderSettings();
     await _prefs?.remove(_settingsKey);
@@ -254,16 +248,20 @@ class HydrationController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _persistHistory() async {
-    await _prefs?.setString(
-      _historyKey,
-      jsonEncode(history.map((e) => e.toJson()).toList()),
-    );
+  /// Menghapus kapasitas dan berat terakhir botol saat reset keseluruhan.
+  Future<void> resetBottleState() async {
+    capacityMl = bottleCapacityMl;
+    weightGrams = null;
+    liveWeightGrams = null;
+    await _prefs?.remove(_capacityKey);
+    await _prefs?.remove(_lastWeightKey);
+    notifyListeners();
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _db.close();
     super.dispose();
   }
 }

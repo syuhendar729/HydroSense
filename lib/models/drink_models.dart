@@ -1,14 +1,8 @@
-/// Status hidrasi berdasarkan rata-rata minum per jam.
-/// - Sangat cukup minum : > 100 ml/jam
-/// - Cukup minum        : > 70 ml/jam
-/// - Harus minum        : <= 70 ml/jam
+/// Status hidrasi berdasarkan rata-rata minum per jam (jendela 3 jam).
 enum DrinkStatus {
-  harusMinum('Harus minum'),
-  cukupMinum('Cukup minum'),
-  sangatCukupMinum('Sangat cukup minum');
-
-  const DrinkStatus(this.label);
-  final String label;
+  harusMinum,
+  cukupMinum,
+  sangatCukupMinum,
 }
 
 /// Satu catatan minum hasil deteksi penurunan berat botol.
@@ -17,16 +11,6 @@ class DrinkEntry {
 
   final DateTime time;
   final double ml;
-
-  Map<String, dynamic> toJson() => {
-        't': time.millisecondsSinceEpoch,
-        'ml': ml,
-      };
-
-  factory DrinkEntry.fromJson(Map<String, dynamic> json) => DrinkEntry(
-        DateTime.fromMillisecondsSinceEpoch(json['t'] as int),
-        (json['ml'] as num).toDouble(),
-      );
 }
 
 /// Ringkasan total konsumsi air dalam satu hari.

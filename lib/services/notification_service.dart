@@ -6,8 +6,7 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../models/models.dart';
 
-/// Membungkus flutter_local_notifications: notifikasi langsung dan
-/// pengingat terjadwal (tetap muncul walau aplikasi ditutup).
+/// Mengelola notifikasi lokal langsung dan pengingat minum terjadwal.
 class NotificationService {
   final _plugin = FlutterLocalNotificationsPlugin();
   bool _ready = false;
@@ -71,7 +70,7 @@ class NotificationService {
     }
   }
 
-  /// Meminta izin notifikasi. Mengembalikan true jika diizinkan.
+  /// Meminta izin notifikasi; mengembalikan true jika diizinkan.
   Future<bool> requestPermission() async {
     if (!_ready) return false;
     final android = _plugin.resolvePlatformSpecificImplementation<
@@ -106,7 +105,7 @@ class NotificationService {
     );
   }
 
-  /// Notifikasi koneksi. Memakai id tetap, jadi yang baru menggantikan yang lama.
+  /// Menampilkan status koneksi BLE dengan ID tetap agar saling menimpa.
   Future<void> showConnection(String title, String body) async {
     if (!_ready) return;
     await _plugin.show(
@@ -122,8 +121,7 @@ class NotificationService {
     await _plugin.cancelAll();
   }
 
-  /// Menjadwalkan pengingat berkala: setiap [ReminderSettings.intervalMinutes]
-  /// sejak [base] (minum terakhir), hanya di dalam jam aktif.
+  /// Menjadwalkan pengingat berkala sejak [base] di dalam jam aktif.
   Future<void> scheduleReminders(ReminderSettings s, DateTime base) async {
     if (!_ready) return;
     for (var i = 0; i < _maxScheduled; i++) {

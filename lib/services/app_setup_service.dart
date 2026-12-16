@@ -3,7 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'ble_service.dart';
 import 'hydration_controller.dart';
 
-/// Mengelola status setup awal (onboarding) dan reset keseluruhan aplikasi.
+/// Mengelola status setup awal dan reset keseluruhan aplikasi.
 class AppSetupService {
   static const _onboardingDoneKey = 'onboarding_done';
 
@@ -18,10 +18,10 @@ class AppSetupService {
   }
 
   /// Mereset seluruh data lokal dan kalibrasi ESP32 (jika terhubung).
-  /// Mengembalikan false hanya jika ESP32 terhubung tetapi gagal mereset.
   Future<bool> resetAll(HydrationController controller, BleService ble) async {
     await controller.clearHistory();
     await controller.resetReminderSettings();
+    await controller.resetBottleState();
     await ble.forgetSavedDevice();
 
     var calOk = true;
