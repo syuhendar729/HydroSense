@@ -1,5 +1,6 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'background_service.dart';
 import 'ble_service.dart';
 import 'hydration_controller.dart';
 
@@ -23,6 +24,7 @@ class AppSetupService {
     await controller.resetReminderSettings();
     await controller.resetBottleState();
     await ble.forgetSavedDevice();
+    await BackgroundService.stop();
 
     var calOk = true;
     if (ble.isConnected) {

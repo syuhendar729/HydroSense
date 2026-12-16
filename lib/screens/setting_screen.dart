@@ -62,8 +62,8 @@ class SettingScreen extends StatelessWidget {
       context,
       title: 'Reset keseluruhan?',
       message:
-          'Penting: Copot atau angkat botol dari alat terlebih dahulu agar '
-          'alat dapat di-tare ke titik nol awal.\n\n'
+          'Penting: Copot atau angkat botol dari HydroSense terlebih dahulu '
+          'agar dapat di-tare ke titik nol awal.\n\n'
           'Seluruh data riwayat minum, pengaturan, koneksi tersimpan, dan '
           'kalibrasi akan direset lalu kembali ke kalibrasi awal.',
       action: 'Reset Keseluruhan',
@@ -104,7 +104,7 @@ class SettingScreen extends StatelessWidget {
               _ActionTile(
                 icon: Icons.terminal,
                 title: 'Log debug',
-                subtitle: 'Lihat data debug dari alat',
+                subtitle: 'Lihat data debug dari HydroSense',
                 iconColor: AppTheme.blue,
                 iconBg: const Color(0xFFE8F2FF),
                 onTap: () => Navigator.push(

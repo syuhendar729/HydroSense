@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/app_setup_service.dart';
+import '../services/background_service.dart';
 import '../services/ble_service.dart';
 import '../services/calibration_service.dart';
 import '../services/hydration_controller.dart';
@@ -62,6 +63,11 @@ class _StartingScreenState extends State<StartingScreen> {
 
   Future<void> _finish() async {
     await AppSetupService().completeOnboarding();
+    await BackgroundService.start(
+      widget.ble.isConnected
+          ? 'Terhubung ke ${widget.ble.connectedName ?? 'HydroSense'}'
+          : 'Memantau hidrasi melalui Bluetooth...',
+    );
     if (!mounted) return;
     Navigator.pushReplacement(
       context,
@@ -113,7 +119,7 @@ class _StartingScreenState extends State<StartingScreen> {
                         fraction: 0.0,
                         title: 'Botol Kosong',
                         subtitle:
-                            'Letakkan botol dalam keadaan kosong di atas alat.',
+                            'Letakkan botol dalam keadaan kosong di atas HydroSense.',
                         badgeText: _emptyBadge(connected, liveMl),
                         buttonLabel: _cal.busyEmpty
                             ? 'Merekam...'
@@ -131,7 +137,7 @@ class _StartingScreenState extends State<StartingScreen> {
                         fraction: 1.0,
                         title: 'Botol Penuh',
                         subtitle:
-                            'Isi botol hingga penuh lalu letakkan di atas alat.',
+                            'Isi botol hingga penuh lalu letakkan di atas HydroSense.',
                         badgeText: _fullBadge(connected, liveMl, capMl),
                         buttonLabel: _cal.busyFull
                             ? 'Merekam...'

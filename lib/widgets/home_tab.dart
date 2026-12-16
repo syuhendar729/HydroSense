@@ -57,17 +57,17 @@ class HomeTab extends StatelessWidget {
                   BluetoothBanner(ble: ble)
                 else if (!ble.isConnected)
                   InfoBanner(
-                    icon: Icons.bluetooth_searching,
+                    icon: Icons.bluetooth_disabled,
                     tone: BannerTone.info,
                     title: ble.message,
-                    actionLabel: 'Cari',
+                    actionLabel: 'Hubungkan',
                     onAction: () => showBleScanSheet(context, ble),
                   ),
                 if (ble.isConnected && controller.sensorError)
                   const InfoBanner(
                     icon: Icons.error_outline,
                     tone: BannerTone.error,
-                    title: 'Sensor alat tidak merespons',
+                    title: 'Sensor HydroSense tidak merespons',
                     subtitle: 'Cek kabel HX711 pada ESP32.',
                   ),
                 Expanded(

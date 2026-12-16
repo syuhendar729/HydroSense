@@ -26,10 +26,7 @@ class BleService extends ChangeNotifier {
     _isScanningSub = FlutterBluePlus.isScanning.listen((scanning) {
       if (!scanning && status == BleStatus.scanning) {
         status = BleStatus.idle;
-        message = _autoEnabled
-            ? 'HydroSense belum ditemukan. Mencoba lagi...'
-            : 'Perangkat tidak ditemukan. Pastikan ESP32 aktif.';
-        _scheduleRetry();
+        message = 'Perangkat HydroSense tidak ditemukan';
         notifyListeners();
       }
     });
@@ -46,7 +43,6 @@ class BleService extends ChangeNotifier {
   static const _autoKey = 'ble_auto_connect';
   static const _calOffsetKey = 'ble_cal_offset';
   static const _calScaleKey = 'ble_cal_scale';
-  static const _retryDelay = Duration(seconds: 5);
   static const _btOffMessage =
       'Bluetooth HP mati. Nyalakan Bluetooth untuk menyambung.';
 
@@ -81,9 +77,7 @@ class BleService extends ChangeNotifier {
   int? _calOffset;
   double? _calScale;
   bool _autoEnabled = true;
-  bool _initialized = false;
   Completer<bool>? _resetCalWaiter;
-  Timer? _retryTimer;
   StreamSubscription<List<ScanResult>>? _scanSub;
   StreamSubscription<bool>? _isScanningSub;
   StreamSubscription<BluetoothAdapterState>? _adapterSub;
@@ -126,7 +120,6 @@ class BleService extends ChangeNotifier {
     adapter = s;
 
     if (isBluetoothOff) {
-      _retryTimer?.cancel();
       if (status == BleStatus.connected) {
         _onUnexpectedDisconnect();
       } else {
@@ -135,9 +128,8 @@ class BleService extends ChangeNotifier {
       message = _btOffMessage;
     } else if (s == BluetoothAdapterState.on &&
         was != BluetoothAdapterState.on) {
-      // Bluetooth baru dinyalakan: sambung otomatis.
-      if (_initialized && _autoEnabled && status == BleStatus.idle) {
-        startScan(fromAuto: true);
+      if (status == BleStatus.idle) {
+        message = 'Terputus dari perangkat HydroSense';
       }
     }
     notifyListeners();
@@ -159,45 +151,33 @@ class BleService extends ChangeNotifier {
     _calOffset = prefs.getInt(_calOffsetKey);
     _calScale = prefs.getDouble(_calScaleKey);
     _autoEnabled = prefs.getBool(_autoKey) ?? true;
-    _initialized = true;
-    if (_autoEnabled) {
-      if (_savedId != null && _savedId!.isNotEmpty && !isBluetoothOff) {
-        // Coba sambung langsung ke perangkat tersimpan; bila gagal, pindai ulang.
-        await connect(BluetoothDevice.fromId(_savedId!));
-        if (!isConnected && _autoEnabled && status == BleStatus.idle) {
-          await startScan(fromAuto: true);
-        }
-      } else {
-        await startScan(fromAuto: true);
-      }
+    if (_autoEnabled &&
+        _savedId != null &&
+        _savedId!.isNotEmpty &&
+        !isBluetoothOff) {
+      await connect(BluetoothDevice.fromId(_savedId!));
     }
   }
 
   Future<void> _ensurePermissions() async {
     if (!kIsWeb && Platform.isAndroid) {
-      await [
-        Permission.bluetoothScan,
-        Permission.bluetoothConnect,
-        Permission.location,
-      ].request();
+      final scanGranted = await Permission.bluetoothScan.isGranted;
+      final connectGranted = await Permission.bluetoothConnect.isGranted;
+      if (scanGranted && connectGranted) return;
+      try {
+        await [
+          Permission.bluetoothScan,
+          Permission.bluetoothConnect,
+          Permission.location,
+        ].request();
+      } catch (_) {}
     }
   }
 
   Future<void> _setAuto(bool value) async {
     _autoEnabled = value;
-    if (!value) _retryTimer?.cancel();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_autoKey, value);
-  }
-
-  void _scheduleRetry([Duration? delay]) {
-    _retryTimer?.cancel();
-    if (!_autoEnabled) return;
-    _retryTimer = Timer(delay ?? _retryDelay, () {
-      if (_autoEnabled && status == BleStatus.idle) {
-        startScan(fromAuto: true);
-      }
-    });
   }
 
   /// Memindai perangkat. Jika [fromAuto] false (dipicu pengguna), koneksi
@@ -245,7 +225,6 @@ class BleService extends ChangeNotifier {
     } catch (e) {
       status = BleStatus.idle;
       message = 'Gagal memindai: $e';
-      _scheduleRetry();
       notifyListeners();
     }
   }
@@ -370,8 +349,7 @@ class BleService extends ChangeNotifier {
     } catch (e) {
       await _teardown();
       status = BleStatus.idle;
-      message = 'Gagal terhubung: $e';
-      _scheduleRetry();
+      message = 'Terputus dari perangkat HydroSense';
       notifyListeners();
     }
   }
@@ -478,7 +456,7 @@ class BleService extends ChangeNotifier {
     final info = switch (text) {
       'RESETCAL_OK' => 'Kalibrasi dikembalikan ke default',
       'TARE_OK' => 'Tare berhasil',
-      'TARE_FAIL' => 'Tare gagal: sensor alat tidak merespons',
+      'TARE_FAIL' => 'Tare gagal: sensor HydroSense tidak merespons',
       'CAL_FAIL' => 'Kalibrasi gagal: botol penuh belum terbaca',
       _ => text.startsWith('CAL_OK') ? 'Kalibrasi berhasil' : null,
     };
@@ -556,9 +534,8 @@ class BleService extends ChangeNotifier {
     status = BleStatus.idle;
     message = isBluetoothOff
         ? _btOffMessage
-        : 'ESP32 terputus. Mencoba menyambung ulang...';
+        : 'Terputus dari perangkat HydroSense';
     notifyListeners();
-    _scheduleRetry(const Duration(seconds: 3));
     if (!wasConnected) return;
     // Tunda sebentar agar status adapter (mis. Bluetooth dimatikan) sudah
     // terbaca sebelum penyebab terputusnya ditentukan.
@@ -599,7 +576,6 @@ class BleService extends ChangeNotifier {
 
   @override
   void dispose() {
-    _retryTimer?.cancel();
     _scanSub?.cancel();
     _isScanningSub?.cancel();
     _adapterSub?.cancel();
