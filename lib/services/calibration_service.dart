@@ -14,6 +14,7 @@ class CalibrationService extends ChangeNotifier {
     this.onEmptyDone,
   }) {
     _sub = ble.statusMessages.listen(_onStatus);
+    ble.addListener(_onBleChanged);
   }
 
   final BleService ble;
@@ -27,6 +28,15 @@ class CalibrationService extends ChangeNotifier {
   bool busyFull = false;
   bool emptyDone = false;
   bool fullDone = false;
+
+  void _onBleChanged() {
+    if (!ble.isConnected && (busyEmpty || busyFull)) {
+      busyEmpty = false;
+      busyFull = false;
+      notifyListeners();
+      onMessage?.call('Koneksi terputus saat kalibrasi');
+    }
+  }
 
   void _onStatus(String msg) {
     if (msg == 'TARE_OK') {
@@ -80,6 +90,7 @@ class CalibrationService extends ChangeNotifier {
 
   @override
   void dispose() {
+    ble.removeListener(_onBleChanged);
     _sub?.cancel();
     super.dispose();
   }

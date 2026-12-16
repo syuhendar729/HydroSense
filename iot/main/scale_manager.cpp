@@ -138,6 +138,12 @@ void tareScale() {
 
   sendBleStatus("TARE_OK");
   delay(20);
+
+  char backupPayload[48];
+  snprintf(backupPayload, sizeof(backupPayload), "CAL_DATA:%ld,%.2f",
+           scale.get_offset(), scale.get_scale());
+  sendBleStatus(backupPayload);
+  delay(20);
   publishWeight();
 }
 
@@ -174,17 +180,32 @@ void applySavedCalibration(long savedOffset, float savedScale) {
     return;
   }
 
+  bool alreadyMatches = scalePreferences &&
+                        scalePreferences->getBool("cal_done", false) &&
+                        scale.get_offset() == savedOffset &&
+                        fabs(scale.get_scale() - savedScale) < 0.05f;
+  if (alreadyMatches) {
+    sendBleStatus("SETCAL_OK");
+    delay(20);
+    publishWeight();
+    return;
+  }
+
   scale.set_scale(savedScale);
   scale.set_offset(savedOffset);
   saveCalibrationToFlash();
 
+  float measured = 0.0f;
   if (scale.wait_ready_timeout(CAL_WAIT_TIMEOUT_MS)) {
-    float measured = scale.get_units(HX711_SAMPLE_COUNT);
+    measured = scale.get_units(HX711_SAMPLE_COUNT);
     if (measured < 0.0f) {
       measured = 0.0f;
     }
-    resetReadingState(measured, true);
   }
+  resetReadingState(measured, false);
+
+  sendBleStatus("SETCAL_OK");
+  delay(20);
   publishWeight();
 }
 

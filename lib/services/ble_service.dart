@@ -46,7 +46,7 @@ class BleService extends ChangeNotifier {
   static const _autoKey = 'ble_auto_connect';
   static const _calOffsetKey = 'ble_cal_offset';
   static const _calScaleKey = 'ble_cal_scale';
-  static const _retryDelay = Duration(seconds: 20);
+  static const _retryDelay = Duration(seconds: 5);
   static const _btOffMessage =
       'Bluetooth HP mati. Nyalakan Bluetooth untuk menyambung.';
 
@@ -78,6 +78,8 @@ class BleService extends ChangeNotifier {
   BluetoothDevice? _device;
   BluetoothCharacteristic? _control;
   String? _savedId;
+  int? _calOffset;
+  double? _calScale;
   bool _autoEnabled = true;
   bool _initialized = false;
   Completer<bool>? _resetCalWaiter;
@@ -154,12 +156,17 @@ class BleService extends ChangeNotifier {
     await _ensurePermissions();
     final prefs = await SharedPreferences.getInstance();
     _savedId = prefs.getString(_savedDeviceKey);
+    _calOffset = prefs.getInt(_calOffsetKey);
+    _calScale = prefs.getDouble(_calScaleKey);
     _autoEnabled = prefs.getBool(_autoKey) ?? true;
     _initialized = true;
     if (_autoEnabled) {
       if (_savedId != null && _savedId!.isNotEmpty && !isBluetoothOff) {
-        // Sambung langsung ke perangkat tersimpan tanpa perlu scan ulang.
+        // Coba sambung langsung ke perangkat tersimpan; bila gagal, pindai ulang.
         await connect(BluetoothDevice.fromId(_savedId!));
+        if (!isConnected && _autoEnabled && status == BleStatus.idle) {
+          await startScan(fromAuto: true);
+        }
       } else {
         await startScan(fromAuto: true);
       }
@@ -260,7 +267,11 @@ class BleService extends ChangeNotifier {
     await _scanSub?.cancel();
 
     try {
-      await device.connect(license: License.nonprofit, autoConnect: false);
+      await device.connect(
+        license: License.nonprofit,
+        autoConnect: false,
+        timeout: const Duration(seconds: 6),
+      );
       _device = device;
 
       await _connSub?.cancel();
@@ -369,14 +380,17 @@ class BleService extends ChangeNotifier {
   /// lalu minta record minum dan status berat air terkini.
   Future<void> _syncWithDevice() async {
     final prefs = await SharedPreferences.getInstance();
-    final savedOffset = prefs.getInt(_calOffsetKey);
-    final savedScale = prefs.getDouble(_calScaleKey);
+    final savedOffset = _calOffset ?? prefs.getInt(_calOffsetKey);
+    final savedScale = _calScale ?? prefs.getDouble(_calScaleKey);
     if (savedOffset != null && savedScale != null) {
-      await sendCommand('SETCAL:$savedOffset,${savedScale.toStringAsFixed(2)}');
+      final ok = await sendCommand(
+        'SETCAL:$savedOffset,${savedScale.toStringAsFixed(2)}',
+      );
+      if (!ok) return;
     }
     final epoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    await sendCommand('TIME:$epoch');
-    await sendCommand('SYNC:0');
+    if (!await sendCommand('TIME:$epoch')) return;
+    if (!await sendCommand('SYNC:0')) return;
     await sendCommand('STATUS');
   }
 
@@ -439,6 +453,8 @@ class BleService extends ChangeNotifier {
         final offset = int.tryParse(parts[0].trim());
         final scale = double.tryParse(parts[1].trim());
         if (offset != null && scale != null) {
+          _calOffset = offset;
+          _calScale = scale;
           SharedPreferences.getInstance().then((prefs) {
             prefs.setInt(_calOffsetKey, offset);
             prefs.setDouble(_calScaleKey, scale);
@@ -449,6 +465,8 @@ class BleService extends ChangeNotifier {
     }
 
     if (text == 'RESETCAL_OK') {
+      _calOffset = null;
+      _calScale = null;
       SharedPreferences.getInstance().then((prefs) {
         prefs.remove(_calOffsetKey);
         prefs.remove(_calScaleKey);
@@ -522,6 +540,8 @@ class BleService extends ChangeNotifier {
     await prefs.remove(_calOffsetKey);
     await prefs.remove(_calScaleKey);
     _savedId = null;
+    _calOffset = null;
+    _calScale = null;
     await _setAuto(true);
     notifyListeners();
     if (status == BleStatus.idle) await startScan(fromAuto: true);
@@ -529,15 +549,17 @@ class BleService extends ChangeNotifier {
 
   Future<bool> calibrateFull() => sendCommand('CAL');
 
-  void _onUnexpectedDisconnect() {
-    if (status != BleStatus.connected) return;
-    _teardown();
+  Future<void> _onUnexpectedDisconnect() async {
+    if (status != BleStatus.connected && status != BleStatus.connecting) return;
+    final wasConnected = status == BleStatus.connected;
+    await _teardown();
     status = BleStatus.idle;
     message = isBluetoothOff
         ? _btOffMessage
         : 'ESP32 terputus. Mencoba menyambung ulang...';
     notifyListeners();
     _scheduleRetry(const Duration(seconds: 3));
+    if (!wasConnected) return;
     // Tunda sebentar agar status adapter (mis. Bluetooth dimatikan) sudah
     // terbaca sebelum penyebab terputusnya ditentukan.
     Future.delayed(const Duration(milliseconds: 800), () {
