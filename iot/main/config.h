@@ -32,17 +32,14 @@ constexpr int      LOG_LINE_MAX       = 80;
 constexpr uint32_t SYNC_DELAY_MS      = 25;
 
 // ===================== LOAD CELL 5 KG & DETEKSI MINUM =====================
-constexpr float    DEFAULT_SCALE        = 420.0f; // Faktor kalibrasi awal
-constexpr float    FULL_BOTTLE_G        = 600.0f; // Kapasitas standar botol penuh (g/ml)
+constexpr float    DEFAULT_SCALE        = -420.0f; // Negatif karena raw HX711 turun saat diberi beban
+constexpr float    MIN_FULL_BOTTLE_G    = 10.0f;  // Selisih minimal botol penuh dari titik kosong (ml)
 constexpr float    LIFT_THRESHOLD_G     = -15.0f; // Di bawah ini = botol diangkat dari alat
 constexpr float    MIN_DRINK_G          = 15.0f;  // Perubahan minimal dianggap minum/isi ulang
 constexpr float    STABLE_BAND_G        = 2.0f;   // Toleransi selisih agar dianggap stabil
-constexpr int      STABLE_NEED          = 3;      // Jumlah pembacaan stabil berturut-turut
-constexpr float    EMA_ALPHA            = 0.45f;  // Bobot filter EMA (0..1)
-constexpr uint32_t READ_MS              = 500;    // Interval pembacaan sensor (ms)
-constexpr uint32_t SETTLE_MS            = 2000;   // Jeda stabilisasi setelah botol diletakkan (ms)
+constexpr int      STABLE_NEED          = 2;      // Jumlah pembacaan stabil berturut-turut
+constexpr uint32_t READ_MS              = 500;    // Interval pembacaan & kirim sensor (ms)
 constexpr uint32_t BOOT_TARE_TIMEOUT_MS = 3000;   // Batas tunggu HX711 saat boot (ms)
 constexpr uint32_t CAL_WAIT_TIMEOUT_MS  = 1000;   // Batas tunggu HX711 saat kalibrasi (ms)
-constexpr uint8_t  TARE_SAMPLES         = 5;      // Jumlah sampel rata-rata saat tare
-constexpr uint8_t  CAL_SAMPLES          = 5;      // Jumlah sampel rata-rata saat kalibrasi
+constexpr uint8_t  HX711_SAMPLES        = 5;      // Jumlah sampel rata-rata HX711
 constexpr int      SENSOR_FAIL_LIMIT    = 5;      // Batas gagal baca sebelum status error

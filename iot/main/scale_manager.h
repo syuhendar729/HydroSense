@@ -15,8 +15,8 @@ void publishWeight();
 // Merekam titik nol (botol kosong) dan menyimpannya ke Preferences.
 void tareScale();
 
-// Merekam skala titik penuh berdasarkan berat referensi knownG.
-void calibrateScale(float knownG);
+// Mengukur selisih berat titik penuh dari titik kosong dan menyimpannya ke Preferences.
+void calibrateScale();
 
 // Mengembalikan kalibrasi ke nilai bawaan pabrik (DEFAULT_SCALE).
 void resetCalibration();

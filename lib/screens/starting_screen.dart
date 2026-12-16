@@ -77,15 +77,17 @@ class _StartingScreenState extends State<StartingScreen> {
   @override
   Widget build(BuildContext context) {
     final ble = widget.ble;
-    final capMl = widget.controller.capacityMl.round();
+    final controller = widget.controller;
+    final capMl = controller.capacityMl.round();
 
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
         child: ListenableBuilder(
-          listenable: Listenable.merge([ble, _cal]),
+          listenable: Listenable.merge([ble, _cal, controller]),
           builder: (context, _) {
             final connected = ble.isConnected;
+            final liveMl = controller.weightGrams;
             return Column(
               children: [
                 Expanded(
@@ -99,6 +101,7 @@ class _StartingScreenState extends State<StartingScreen> {
                         title: 'Botol Kosong',
                         subtitle:
                             'Letakkan botol dalam keadaan kosong di atas alat.',
+                        liveMl: connected ? liveMl : null,
                         buttonLabel: _cal.busyEmpty
                             ? 'Merekam...'
                             : _cal.emptyDone
@@ -117,8 +120,9 @@ class _StartingScreenState extends State<StartingScreen> {
                         subtitle: _cal.fullDone
                             ? 'Kalibrasi selesai: titik kosong 0 ml hingga penuh $capMl ml.'
                             : 'Isi botol hingga penuh lalu letakkan di atas alat.',
+                        liveMl: connected ? liveMl : null,
                         summaryText: _cal.fullDone
-                            ? 'Kapasitas botol: $capMl ml (0 ml – $capMl ml)'
+                            ? 'Kapasitas botol: $capMl ml (${(capMl / 1000).toStringAsFixed(2)} L)'
                             : null,
                         buttonLabel: _cal.busyFull
                             ? 'Merekam...'

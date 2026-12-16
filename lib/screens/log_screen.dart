@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../services/ble_service.dart';
 import '../theme.dart';
@@ -48,29 +47,10 @@ class _LogScreenState extends State<LogScreen> {
             listenable: widget.ble,
             builder: (context, _) {
               final logs = widget.ble.debugLogs;
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: 'Salin log',
-                    onPressed: logs.isEmpty
-                        ? null
-                        : () {
-                            Clipboard.setData(
-                              ClipboardData(text: logs.join('\n')),
-                            );
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Log disalin')),
-                            );
-                          },
-                    icon: const Icon(Icons.copy, color: AppTheme.ink),
-                  ),
-                  IconButton(
-                    tooltip: 'Hapus log',
-                    onPressed: logs.isEmpty ? null : widget.ble.clearDebugLogs,
-                    icon: const Icon(Icons.delete_outline, color: AppTheme.ink),
-                  ),
-                ],
+              return IconButton(
+                tooltip: 'Hapus log',
+                onPressed: logs.isEmpty ? null : widget.ble.clearDebugLogs,
+                icon: const Icon(Icons.delete_outline, color: AppTheme.ink),
               );
             },
           ),

@@ -431,9 +431,8 @@ class BleService extends ChangeNotifier {
       'RESETCAL_OK' => 'Kalibrasi dikembalikan ke default',
       'TARE_OK' => 'Tare berhasil',
       'TARE_FAIL' => 'Tare gagal: sensor alat tidak merespons',
-      'CAL_OK' => 'Kalibrasi berhasil',
-      'CAL_FAIL' => 'Kalibrasi gagal: beban referensi tidak terbaca',
-      _ => null,
+      'CAL_FAIL' => 'Kalibrasi gagal: botol penuh belum terbaca',
+      _ => text.startsWith('CAL_OK') ? 'Kalibrasi berhasil' : null,
     };
     if (info != null) {
       notice = info;

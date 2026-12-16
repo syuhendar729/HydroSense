@@ -17,6 +17,7 @@ class BottleSlide extends StatelessWidget {
     required this.enabled,
     required this.onAction,
     required this.secondaryLabel,
+    this.liveMl,
     this.summaryText,
     this.onSecondary,
   });
@@ -31,6 +32,7 @@ class BottleSlide extends StatelessWidget {
   final VoidCallback onAction;
   final VoidCallback? onSecondary;
   final String secondaryLabel;
+  final double? liveMl;
   final String? summaryText;
 
   @override
@@ -77,6 +79,21 @@ class BottleSlide extends StatelessWidget {
           textAlign: TextAlign.center,
           style: const TextStyle(fontSize: 13.5, color: AppTheme.muted),
         ),
+        if (liveMl != null) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: AppTheme.card(AppTheme.surfaceSoft, 12),
+            child: Text(
+              'Berat terbaca: ${liveMl!.round()} g (${(liveMl! / 1000).toStringAsFixed(2)} L)',
+              style: const TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.ink,
+              ),
+            ),
+          ),
+        ],
         if (summaryText != null) ...[
           const SizedBox(height: 14),
           Container(

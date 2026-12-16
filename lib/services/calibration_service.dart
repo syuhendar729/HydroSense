@@ -39,13 +39,20 @@ class CalibrationService extends ChangeNotifier {
       busyEmpty = false;
       notifyListeners();
       onMessage?.call('Gagal merekam titik kosong');
-    } else if (msg == 'CAL_OK') {
-      controller.setBottleCapacity(HydrationController.bottleCapacityMl);
+    } else if (msg == 'CAL_OK' || msg.startsWith('CAL_OK:')) {
+      final parsed = msg.startsWith('CAL_OK:')
+          ? double.tryParse(msg.substring(7))
+          : null;
+      final fullMl = (parsed != null && parsed > 0)
+          ? parsed
+          : HydrationController.bottleCapacityMl;
+      controller.setBottleCapacity(fullMl);
+      controller.weightGrams = fullMl;
       ble.sendCommand('STATUS');
       busyFull = false;
       fullDone = true;
       notifyListeners();
-      onMessage?.call('Titik penuh terekam');
+      onMessage?.call('Titik penuh terekam (${fullMl.round()} ml)');
     } else if (msg == 'CAL_FAIL') {
       busyFull = false;
       notifyListeners();

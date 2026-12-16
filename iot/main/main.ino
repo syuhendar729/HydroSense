@@ -36,7 +36,7 @@ void handleCommand(char* rawCmd) {
   if (strcasecmp(cmd, "T") == 0 || strcasecmp(cmd, "TARE") == 0) {
     tareScale();
   } else if (strcasecmp(cmd, "CAL") == 0) {
-    calibrateScale(FULL_BOTTLE_G);
+    calibrateScale();
   } else if (strcasecmp(cmd, "RESETCAL") == 0) {
     resetCalibration();
   } else if (strcasecmp(cmd, "STATUS") == 0) {
