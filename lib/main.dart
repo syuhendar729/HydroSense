@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import 'screens/home_screen.dart';
+import 'screens/starting_screen.dart';
+import 'services/app_setup_service.dart';
 import 'services/ble_service.dart';
 import 'services/hydration_controller.dart';
 import 'services/notification_service.dart';
@@ -30,16 +32,28 @@ Future<void> main() async {
     }
   });
 
+  final onboarded = await AppSetupService().isOnboarded();
+
   await controller.init();
-  runApp(HydroSenseApp(controller: controller, ble: ble));
+  runApp(HydroSenseApp(
+    controller: controller,
+    ble: ble,
+    showGetStarted: !onboarded,
+  ));
   ble.init(); // minta izin Bluetooth + sambung otomatis ke perangkat terakhir
 }
 
 class HydroSenseApp extends StatelessWidget {
-  const HydroSenseApp({super.key, required this.controller, required this.ble});
+  const HydroSenseApp({
+    super.key,
+    required this.controller,
+    required this.ble,
+    this.showGetStarted = false,
+  });
 
   final HydrationController controller;
   final BleService ble;
+  final bool showGetStarted;
 
   @override
   Widget build(BuildContext context) {
@@ -51,7 +65,9 @@ class HydroSenseApp extends StatelessWidget {
         scaffoldBackgroundColor: Colors.white,
         useMaterial3: true,
       ),
-      home: HomeScreen(controller: controller, ble: ble),
+      home: showGetStarted
+          ? StartingScreen(controller: controller, ble: ble)
+          : HomeScreen(controller: controller, ble: ble),
     );
   }
 }

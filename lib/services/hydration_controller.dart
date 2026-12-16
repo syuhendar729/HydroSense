@@ -4,8 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../models.dart';
-import 'ble_service.dart';
+import '../models/models.dart';
 import 'notification_service.dart';
 
 /// Otak aplikasi: menerima data dari ESP32 (berat + record minum), menghitung
@@ -28,6 +27,7 @@ class HydrationController extends ChangeNotifier {
   static const _historyKey = 'history';
   static const _settingsKey = 'reminder_settings';
   static const _seenKey = 'seen_events';
+  static const _capacityKey = 'bottle_capacity_ml';
 
   final NotificationService _notifications;
   SharedPreferences? _prefs;
@@ -38,8 +38,10 @@ class HydrationController extends ChangeNotifier {
 
   /// Berat air terakhir yang terbaca (gram ~ ml), setelah tare di ESP32.
   double? weightGrams;
-  int? battery;
   bool sensorError = false;
+  bool isStable = false;
+  bool isLifted = false;
+  double capacityMl = bottleCapacityMl;
 
   /// Kunci event (bootId:seq) yang sudah dicatat, agar tidak dobel saat sinkron.
   final List<String> _seen = [];
@@ -48,7 +50,7 @@ class HydrationController extends ChangeNotifier {
   DateTime? _lastNotified;
 
   /// Sisa air (ml) di botol, null bila belum ada data.
-  double? get remainingMl => weightGrams?.clamp(0.0, bottleCapacityMl).toDouble();
+  double? get remainingMl => weightGrams?.clamp(0.0, capacityMl).toDouble();
 
   double get averagePerHour {
     final since = DateTime.now().subtract(const Duration(hours: avgWindowHours));
@@ -66,12 +68,26 @@ class HydrationController extends ChangeNotifier {
       .where((e) => _sameDay(e.time, day))
       .fold<double>(0, (sum, e) => sum + e.ml);
 
+  /// Jumlah catatan minum pada hari [day].
+  int countForDay(DateTime day) =>
+      history.where((e) => _sameDay(e.time, day)).length;
+
+  /// Mengelompokkan riwayat minum per tanggal (hari terbaru di atas).
+  Map<DateTime, List<DrinkEntry>> groupedHistory() {
+    final groups = <DateTime, List<DrinkEntry>>{};
+    for (final e in history.reversed) {
+      final key = DateTime(e.time.year, e.time.month, e.time.day);
+      groups.putIfAbsent(key, () => []).add(e);
+    }
+    return groups;
+  }
+
   /// Total harian untuk [days] hari terakhir, dari yang terlama ke hari ini.
-  List<({DateTime day, double ml})> lastDays(int days) {
+  List<DailyTotal> lastDays(int days) {
     final now = DateTime.now();
     return [
       for (var i = days - 1; i >= 0; i--)
-        (
+        DailyTotal(
           day: DateTime(now.year, now.month, now.day - i),
           ml: totalForDay(DateTime(now.year, now.month, now.day - i)),
         ),
@@ -103,6 +119,8 @@ class HydrationController extends ChangeNotifier {
             ReminderSettings.fromJson(jsonDecode(s) as Map<String, dynamic>);
       }
       _seen.addAll(prefs.getStringList(_seenKey) ?? const []);
+      final cap = prefs.getDouble(_capacityKey);
+      if (cap != null && cap > 0) capacityMl = cap;
     } catch (e) {
       debugPrint('Gagal memuat data tersimpan: $e');
     }
@@ -119,14 +137,24 @@ class HydrationController extends ChangeNotifier {
 
   void onReading(SensorReading r) {
     sensorError = r.sensorError;
-    // Saat botol diangkat / sensor error, pertahankan nilai terakhir.
-    if (!r.sensorError && !r.lifted) weightGrams = r.weightGrams;
-    if (r.battery != null) battery = r.battery;
+    isStable = r.stable;
+    isLifted = r.lifted || r.weightGrams < 0;
+
+    // Saat botol diangkat (L:1) atau sensor error, pertahankan level air terakhir.
+    if (!r.sensorError && !isLifted) {
+      weightGrams = r.weightGrams;
+    }
     notifyListeners();
   }
 
-  /// Event dari ESP32. Hanya MINUM yang dicatat; ISI_ULANG, ANOMALI, dan
-  /// PERLU_KONFIRMASI (minum > 500 ml sekaligus) diabaikan.
+  Future<void> setBottleCapacity(double ml) async {
+    if (ml <= 0) return;
+    capacityMl = ml;
+    await _prefs?.setDouble(_capacityKey, ml);
+    notifyListeners();
+  }
+
+  /// Event minum dari ESP32.
   void onEvent(DeviceEvent e) {
     if (_seen.contains(e.key)) return;
     _seen.add(e.key);
@@ -136,6 +164,7 @@ class HydrationController extends ChangeNotifier {
     _prefs?.setStringList(_seenKey, _seen);
 
     if (e.type == 'MINUM' && e.deltaMl < 0) {
+      weightGrams = e.weightG < 0 ? 0.0 : e.weightG;
       _addDrink(DrinkEntry(e.time, (-e.deltaMl).toDouble()));
     }
   }
@@ -179,11 +208,6 @@ class HydrationController extends ChangeNotifier {
           'Saatnya minum air!',
     );
   }
-
-  Future<void> sendTestNotification() => _notifications.showNow(
-        'Tes notifikasi HydroSense 💧',
-        'Notifikasi berfungsi. Saatnya minum air!',
-      );
 
   Future<void> _reschedule() => _notifications.scheduleReminders(
         settings,

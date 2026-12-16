@@ -7,104 +7,9 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Pembacaan berkala dari ESP32 (characteristic Status, tiap 1 detik):
-/// "W:123.4,S:1,L:0,E:0"
-class SensorReading {
-  const SensorReading(
-    this.weightGrams, {
-    this.stable = false,
-    this.lifted = false,
-    this.sensorError = false,
-    this.battery,
-  });
+import '../models/ble_models.dart';
 
-  /// Berat setelah tare (gram ~ ml air).
-  final double weightGrams;
-  final bool stable;
-
-  /// Botol sedang diangkat dari timbangan.
-  final bool lifted;
-  final bool sensorError;
-
-  /// Persen baterai 0-100 (opsional, dari Battery Service standar).
-  final int? battery;
-}
-
-/// Record event dari ESP32 (characteristic Log):
-/// "seq,ts,berat,delta_ml,TIPE,bootId"
-class DeviceEvent {
-  const DeviceEvent({
-    required this.seq,
-    required this.timestamp,
-    required this.weightG,
-    required this.deltaMl,
-    required this.type,
-    required this.bootId,
-  });
-
-  final int seq;
-  final int timestamp; // epoch detik; < 1e9 berarti jam ESP32 belum sinkron
-  final double weightG;
-  final int deltaMl;
-  final String type; // MINUM | ISI_ULANG | ANOMALI | PERLU_KONFIRMASI
-  final int bootId;
-
-  /// Kunci unik, karena seq di ESP32 mulai dari 1 setiap boot.
-  String get key => '$bootId:$seq';
-
-  DateTime get time => timestamp >= 1000000000
-      ? DateTime.fromMillisecondsSinceEpoch(timestamp * 1000)
-      : DateTime.now();
-
-  static DeviceEvent? parse(String text) {
-    final p = text.trim().split(',');
-    if (p.length < 6) return null;
-    final seq = int.tryParse(p[0]);
-    final ts = int.tryParse(p[1]);
-    final w = double.tryParse(p[2]);
-    final delta = int.tryParse(p[3]);
-    final boot = int.tryParse(p[5]);
-    if (seq == null ||
-        ts == null ||
-        w == null ||
-        delta == null ||
-        boot == null) {
-      return null;
-    }
-    return DeviceEvent(
-      seq: seq,
-      timestamp: ts,
-      weightG: w,
-      deltaMl: delta,
-      type: p[4].trim(),
-      bootId: boot,
-    );
-  }
-}
-
-enum BleStatus { idle, scanning, connecting, connected }
-
-/// Hasil permintaan reset kalibrasi ke ESP32.
-enum CalibrationResetResult { ok, notConnected, unsupported, failed }
-
-/// Masalah pada Bluetooth HP yang perlu ditangani pengguna.
-enum BluetoothIssue { none, off, unauthorized, unavailable }
-
-/// Perubahan koneksi ke HydroSense (untuk notifikasi).
-class BleConnectionEvent {
-  const BleConnectionEvent.connected(this.deviceName)
-    : connected = true,
-      bluetoothOff = false;
-  const BleConnectionEvent.lost({required this.bluetoothOff})
-    : connected = false,
-      deviceName = null;
-
-  final bool connected;
-  final String? deviceName;
-
-  /// Hanya untuk event terputus: apakah penyebabnya Bluetooth HP dimatikan.
-  final bool bluetoothOff;
-}
+export '../models/ble_models.dart';
 
 /// Koneksi BLE (GATT) ke firmware HydroSense di ESP32.
 ///
@@ -136,8 +41,6 @@ class BleService extends ChangeNotifier {
   static final statusUuid = Guid('7a9c0002-4e2b-4d8f-9a1c-5f3e8b2d1000');
   static final logUuid = Guid('7a9c0003-4e2b-4d8f-9a1c-5f3e8b2d1000');
   static final controlUuid = Guid('7a9c0004-4e2b-4d8f-9a1c-5f3e8b2d1000');
-  static final batteryServiceUuid = Guid('180F');
-  static final batteryLevelUuid = Guid('2A19');
 
   static const _savedDeviceKey = 'ble_saved_device';
   static const _autoKey = 'ble_auto_connect';
@@ -154,25 +57,27 @@ class BleService extends ChangeNotifier {
   String? connectedName;
   BluetoothAdapterState adapter = BluetoothAdapterState.unknown;
 
-  /// Log mentah (raw) komunikasi BLE dengan ESP32 untuk debugging.
-  static const _maxRawLogs = 120;
-  final List<String> rawLogs = [];
-
   final _readings = StreamController<SensorReading>.broadcast();
   final _events = StreamController<DeviceEvent>.broadcast();
   final _connection = StreamController<BleConnectionEvent>.broadcast();
+  final _statusMessages = StreamController<String>.broadcast();
   Stream<SensorReading> get readings => _readings.stream;
   Stream<DeviceEvent> get events => _events.stream;
 
   /// Event tersambung / terputus, dipakai untuk menampilkan notifikasi.
   Stream<BleConnectionEvent> get connectionEvents => _connection.stream;
 
+  /// Pesan status non-berat dari ESP32 (TARE_OK, CAL_OK, RESETCAL_OK, dll).
+  Stream<String> get statusMessages => _statusMessages.stream;
+
+  static const _maxDebugLogs = 150;
+  final List<String> debugLogs = [];
+
   BluetoothDevice? _device;
   BluetoothCharacteristic? _control;
   String? _savedId;
   bool _autoEnabled = true;
   bool _initialized = false;
-  int? _lastBattery;
   Completer<bool>? _resetCalWaiter;
   Timer? _retryTimer;
   StreamSubscription<List<ScanResult>>? _scanSub;
@@ -181,7 +86,6 @@ class BleService extends ChangeNotifier {
   StreamSubscription<BluetoothConnectionState>? _connSub;
   StreamSubscription<List<int>>? _statusSub;
   StreamSubscription<List<int>>? _logSub;
-  StreamSubscription<List<int>>? _batterySub;
 
   bool get isConnected => status == BleStatus.connected;
 
@@ -377,9 +281,6 @@ class BleService extends ChangeNotifier {
             if (c.uuid == statusUuid) statusChar = c;
             if (c.uuid == logUuid) logChar = c;
             if (c.uuid == controlUuid) controlChar = c;
-          } else if (s.uuid == batteryServiceUuid &&
-              c.uuid == batteryLevelUuid) {
-            await _setupBatteryChar(c);
           }
         }
       }
@@ -411,18 +312,12 @@ class BleService extends ChangeNotifier {
             if (notifies.length > 1) logChar = notifies[1];
             if (notifies.length > 2) extraNotifyChars.addAll(notifies.skip(2));
             controlChar = writes.first;
-            _addRawLog('BLE_SYNC', 'Auto-sync UUID service: ${s.uuid}');
             break;
           }
         }
       }
 
       if (statusChar == null) {
-        final found = services.map((s) => s.uuid.str).join(', ');
-        _addRawLog(
-          'BLE_ERR',
-          'Service $serviceUuid tidak ditemukan. Terbaca: [$found]',
-        );
         await _teardown();
         status = BleStatus.idle;
         message =
@@ -467,44 +362,13 @@ class BleService extends ChangeNotifier {
     }
   }
 
-  /// Sinkronkan jam ESP32, lalu minta semua record yang tersimpan di
-  /// buffernya (minum saat aplikasi tidak terhubung). Duplikat dibuang
-  /// oleh HydrationController berdasarkan bootId:seq.
+  /// Sinkronkan jam ESP32, minta record minum yang tersimpan, dan minta
+  /// status berat air terkini agar level air langsung tampil.
   Future<void> _syncWithDevice() async {
     final epoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     await sendCommand('TIME:$epoch');
     await sendCommand('SYNC:0');
-  }
-
-  Future<void> _setupBatteryChar(BluetoothCharacteristic c) async {
-    try {
-      final v = await c.read();
-      if (v.isNotEmpty) _lastBattery = v.first.clamp(0, 100);
-      await c.setNotifyValue(true);
-      await _batterySub?.cancel();
-      _batterySub = c.onValueReceived.listen((v) {
-        if (v.isNotEmpty) _lastBattery = v.first.clamp(0, 100);
-      });
-    } catch (e) {
-      debugPrint('Battery service tidak bisa dibaca: $e');
-    }
-  }
-
-  void _addRawLog(String channel, String text) {
-    final now = DateTime.now();
-    final hh = now.hour.toString().padLeft(2, '0');
-    final mm = now.minute.toString().padLeft(2, '0');
-    final ss = now.second.toString().padLeft(2, '0');
-    rawLogs.add('[$hh:$mm:$ss] $channel: $text');
-    if (rawLogs.length > _maxRawLogs) {
-      rawLogs.removeRange(0, rawLogs.length - _maxRawLogs);
-    }
-    notifyListeners();
-  }
-
-  void clearRawLogs() {
-    rawLogs.clear();
-    notifyListeners();
+    await sendCommand('STATUS');
   }
 
   /// Routing otomatis paket notify dari ESP32 berdasarkan format payload,
@@ -519,10 +383,27 @@ class BleService extends ChangeNotifier {
     }
   }
 
+  void _addDebugLog(String tag, String text) {
+    final now = DateTime.now();
+    final hh = now.hour.toString().padLeft(2, '0');
+    final mm = now.minute.toString().padLeft(2, '0');
+    final ss = now.second.toString().padLeft(2, '0');
+    debugLogs.add('[$hh:$mm:$ss] $tag: $text');
+    if (debugLogs.length > _maxDebugLogs) {
+      debugLogs.removeRange(0, debugLogs.length - _maxDebugLogs);
+    }
+    notifyListeners();
+  }
+
+  void clearDebugLogs() {
+    debugLogs.clear();
+    notifyListeners();
+  }
+
   void _onStatusData(List<int> value) {
     if (value.isEmpty) return;
     final text = utf8.decode(value, allowMalformed: true).trim();
-    _addRawLog('STATUS', text);
+    _addDebugLog('STATUS', text);
 
     if (text.startsWith('W:')) {
       final fields = <String, String>{};
@@ -538,21 +419,20 @@ class BleService extends ChangeNotifier {
           stable: fields['S'] == '1',
           lifted: fields['L'] == '1',
           sensorError: fields['E'] == '1',
-          battery: _lastBattery,
         ),
       );
       return;
     }
 
     if (text == 'RESETCAL_OK') _resetCalWaiter?.complete(true);
+    if (!_statusMessages.isClosed) _statusMessages.add(text);
 
     final info = switch (text) {
       'RESETCAL_OK' => 'Kalibrasi dikembalikan ke default',
       'TARE_OK' => 'Tare berhasil',
-      'TARE_FAIL' => 'Tare gagal: sensor timbangan tidak merespons',
+      'TARE_FAIL' => 'Tare gagal: sensor alat tidak merespons',
       'CAL_OK' => 'Kalibrasi berhasil',
       'CAL_FAIL' => 'Kalibrasi gagal: beban referensi tidak terbaca',
-      'SENSOR_ERROR' => 'Sensor timbangan (HX711) tidak merespons',
       _ => null,
     };
     if (info != null) {
@@ -564,7 +444,7 @@ class BleService extends ChangeNotifier {
   void _onLogData(List<int> value) {
     if (value.isEmpty) return;
     final raw = utf8.decode(value, allowMalformed: true).trim();
-    _addRawLog('LOG', raw);
+    _addDebugLog('LOG', raw);
     final event = DeviceEvent.parse(raw);
     if (event != null) _events.add(event);
   }
@@ -575,10 +455,10 @@ class BleService extends ChangeNotifier {
     if (c == null || !isConnected) return false;
     try {
       await c.write(utf8.encode(command));
-      _addRawLog('TX', command);
+      _addDebugLog('TX', command);
       return true;
     } catch (e) {
-      _addRawLog('TX_ERR', '$command ($e)');
+      _addDebugLog('TX_ERR', '$command ($e)');
       notice = 'Gagal mengirim perintah: $e';
       notifyListeners();
       return false;
@@ -616,6 +496,8 @@ class BleService extends ChangeNotifier {
     if (status == BleStatus.idle) await startScan(fromAuto: true);
   }
 
+  Future<bool> calibrateFull() => sendCommand('CAL');
+
   Future<bool> calibrate(double knownGrams) =>
       sendCommand('CAL:${knownGrams.toStringAsFixed(1)}');
 
@@ -651,8 +533,7 @@ class BleService extends ChangeNotifier {
     await _connSub?.cancel();
     await _statusSub?.cancel();
     await _logSub?.cancel();
-    await _batterySub?.cancel();
-    _connSub = _statusSub = _logSub = _batterySub = null;
+    _connSub = _statusSub = _logSub = null;
     _control = null;
     final d = _device;
     _device = null;
@@ -672,6 +553,7 @@ class BleService extends ChangeNotifier {
     _readings.close();
     _events.close();
     _connection.close();
+    _statusMessages.close();
     super.dispose();
   }
 }

@@ -4,7 +4,7 @@ import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
-import '../models.dart';
+import '../models/models.dart';
 
 /// Membungkus flutter_local_notifications: notifikasi langsung dan
 /// pengingat terjadwal (tetap muncul walau aplikasi ditutup).
