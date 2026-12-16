@@ -1,4 +1,4 @@
-package com.example.hydrosense
+package com.learning.hydrosense
 
 import io.flutter.embedding.android.FlutterActivity
 
