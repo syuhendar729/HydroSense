@@ -25,7 +25,7 @@ Future<void> main() async {
         e.bluetoothOff
             ? 'Bluetooth HP mati. Nyalakan Bluetooth agar tersambung kembali.'
             : 'Pastikan botol dekat dengan HP. Aplikasi akan mencoba '
-                'menyambung ulang.',
+                  'menyambung ulang.',
       );
     }
   });

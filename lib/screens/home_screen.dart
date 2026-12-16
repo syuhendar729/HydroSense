@@ -4,6 +4,7 @@ import '../services/ble_service.dart';
 import '../services/hydration_controller.dart';
 import '../widgets/banners.dart';
 import '../widgets/hydro_widgets.dart';
+import '../widgets/raw_log_panel.dart';
 import 'connect_screen.dart';
 import 'history_screen.dart';
 import 'reminder_screen.dart';
@@ -179,6 +180,8 @@ class _Body extends StatelessWidget {
             ],
           ),
         ),
+        const SizedBox(height: 24),
+        RawBleLogPanel(ble: ble),
       ],
     );
   }

@@ -4,6 +4,7 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import '../services/ble_service.dart';
 import '../services/hydration_controller.dart';
 import '../widgets/banners.dart';
+import '../widgets/raw_log_panel.dart';
 
 class ConnectScreen extends StatefulWidget {
   const ConnectScreen({super.key, required this.controller, required this.ble});
@@ -171,6 +172,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   ),
                 ],
               ),
+              const SizedBox(height: 28),
+              RawBleLogPanel(ble: ble),
             ],
           );
         },

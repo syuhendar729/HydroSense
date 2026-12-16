@@ -64,7 +64,11 @@ class DeviceEvent {
     final w = double.tryParse(p[2]);
     final delta = int.tryParse(p[3]);
     final boot = int.tryParse(p[5]);
-    if (seq == null || ts == null || w == null || delta == null || boot == null) {
+    if (seq == null ||
+        ts == null ||
+        w == null ||
+        delta == null ||
+        boot == null) {
       return null;
     }
     return DeviceEvent(
@@ -89,11 +93,11 @@ enum BluetoothIssue { none, off, unauthorized, unavailable }
 /// Perubahan koneksi ke HydroSense (untuk notifikasi).
 class BleConnectionEvent {
   const BleConnectionEvent.connected(this.deviceName)
-      : connected = true,
-        bluetoothOff = false;
+    : connected = true,
+      bluetoothOff = false;
   const BleConnectionEvent.lost({required this.bluetoothOff})
-      : connected = false,
-        deviceName = null;
+    : connected = false,
+      deviceName = null;
 
   final bool connected;
   final String? deviceName;
@@ -104,10 +108,10 @@ class BleConnectionEvent {
 
 /// Koneksi BLE (GATT) ke firmware HydroSense di ESP32.
 ///
-/// Service  6e400001-...  :
-///   6e400002 Status  (notify) -> "W:..,S:..,L:..,E:.."
-///   6e400003 Log     (notify) -> record event minum / isi ulang
-///   6e400004 Control (write)  -> "TARE", "CAL:500", "SYNC:[seq]", "TIME:[epoch]"
+/// Service  7a9c0001-4e2b-4d8f-9a1c-5f3e8b2d1000 :
+///   7a9c0002-... Status  (notify) -> "W:..,S:..,L:..,E:.."
+///   7a9c0003-... Log     (notify) -> record event minum / isi ulang
+///   7a9c0004-... Control (write)  -> "TARE", "CAL:500", "SYNC:[seq]", "TIME:[epoch]", "RESETCAL"
 ///
 /// Koneksi berjalan otomatis: aplikasi memindai, menyambung ke perangkat
 /// HydroSense, dan mengulang sendiri bila tidak ketemu atau terputus.
@@ -128,10 +132,10 @@ class BleService extends ChangeNotifier {
 
   // Harus sama dengan firmware ESP32.
   static const targetDeviceName = 'HydroSense';
-  static final serviceUuid = Guid('6e400001-b5a3-f393-e0a9-e50e24dcca9e');
-  static final statusUuid = Guid('6e400002-b5a3-f393-e0a9-e50e24dcca9e');
-  static final logUuid = Guid('6e400003-b5a3-f393-e0a9-e50e24dcca9e');
-  static final controlUuid = Guid('6e400004-b5a3-f393-e0a9-e50e24dcca9e');
+  static final serviceUuid = Guid('7a9c0001-4e2b-4d8f-9a1c-5f3e8b2d1000');
+  static final statusUuid = Guid('7a9c0002-4e2b-4d8f-9a1c-5f3e8b2d1000');
+  static final logUuid = Guid('7a9c0003-4e2b-4d8f-9a1c-5f3e8b2d1000');
+  static final controlUuid = Guid('7a9c0004-4e2b-4d8f-9a1c-5f3e8b2d1000');
   static final batteryServiceUuid = Guid('180F');
   static final batteryLevelUuid = Guid('2A19');
 
@@ -149,6 +153,10 @@ class BleService extends ChangeNotifier {
   List<ScanResult> results = [];
   String? connectedName;
   BluetoothAdapterState adapter = BluetoothAdapterState.unknown;
+
+  /// Log mentah (raw) komunikasi BLE dengan ESP32 untuk debugging.
+  static const _maxRawLogs = 120;
+  final List<String> rawLogs = [];
 
   final _readings = StreamController<SensorReading>.broadcast();
   final _events = StreamController<DeviceEvent>.broadcast();
@@ -241,7 +249,14 @@ class BleService extends ChangeNotifier {
     _savedId = prefs.getString(_savedDeviceKey);
     _autoEnabled = prefs.getBool(_autoKey) ?? true;
     _initialized = true;
-    if (_autoEnabled) await startScan(fromAuto: true);
+    if (_autoEnabled) {
+      if (_savedId != null && _savedId!.isNotEmpty && !isBluetoothOff) {
+        // Sambung langsung ke perangkat tersimpan tanpa perlu scan ulang.
+        await connect(BluetoothDevice.fromId(_savedId!));
+      } else {
+        await startScan(fromAuto: true);
+      }
+    }
   }
 
   Future<void> _ensurePermissions() async {
@@ -348,6 +363,12 @@ class BleService extends ChangeNotifier {
         }
       });
 
+      if (!kIsWeb && Platform.isAndroid) {
+        try {
+          await device.clearGattCache();
+        } catch (_) {}
+      }
+
       BluetoothCharacteristic? statusChar, logChar, controlChar;
       final services = await device.discoverServices();
       for (final s in services) {
@@ -363,10 +384,49 @@ class BleService extends ChangeNotifier {
         }
       }
 
+      // Fallback auto-sync UUID: jika UUID firmware berbeda, deteksi service
+      // kustom yang punya characteristic notify + write secara otomatis.
+      final extraNotifyChars = <BluetoothCharacteristic>[];
       if (statusChar == null) {
+        for (final s in services) {
+          final u = s.uuid.str.toLowerCase();
+          if (u == '1800' ||
+              u == '1801' ||
+              u == '180f' ||
+              u.startsWith('00001800') ||
+              u.startsWith('00001801') ||
+              u.startsWith('0000180f')) {
+            continue;
+          }
+          final notifies = s.characteristics
+              .where((c) => c.properties.notify || c.properties.indicate)
+              .toList();
+          final writes = s.characteristics
+              .where(
+                (c) => c.properties.write || c.properties.writeWithoutResponse,
+              )
+              .toList();
+          if (notifies.isNotEmpty && writes.isNotEmpty) {
+            statusChar = notifies.first;
+            if (notifies.length > 1) logChar = notifies[1];
+            if (notifies.length > 2) extraNotifyChars.addAll(notifies.skip(2));
+            controlChar = writes.first;
+            _addRawLog('BLE_SYNC', 'Auto-sync UUID service: ${s.uuid}');
+            break;
+          }
+        }
+      }
+
+      if (statusChar == null) {
+        final found = services.map((s) => s.uuid.str).join(', ');
+        _addRawLog(
+          'BLE_ERR',
+          'Service $serviceUuid tidak ditemukan. Terbaca: [$found]',
+        );
         await _teardown();
         status = BleStatus.idle;
-        message = 'Service HydroSense tidak ditemukan. '
+        message =
+            'Service HydroSense tidak ditemukan. '
             'Cek UUID di firmware ESP32.';
         notifyListeners();
         return;
@@ -374,12 +434,16 @@ class BleService extends ChangeNotifier {
 
       await statusChar.setNotifyValue(true);
       await _statusSub?.cancel();
-      _statusSub = statusChar.onValueReceived.listen(_onStatusData);
+      _statusSub = statusChar.onValueReceived.listen(_onAutoPacket);
 
       if (logChar != null) {
         await logChar.setNotifyValue(true);
         await _logSub?.cancel();
-        _logSub = logChar.onValueReceived.listen(_onLogData);
+        _logSub = logChar.onValueReceived.listen(_onAutoPacket);
+      }
+      for (final extra in extraNotifyChars) {
+        await extra.setNotifyValue(true);
+        extra.onValueReceived.listen(_onAutoPacket);
       }
       _control = controlChar;
 
@@ -426,9 +490,39 @@ class BleService extends ChangeNotifier {
     }
   }
 
+  void _addRawLog(String channel, String text) {
+    final now = DateTime.now();
+    final hh = now.hour.toString().padLeft(2, '0');
+    final mm = now.minute.toString().padLeft(2, '0');
+    final ss = now.second.toString().padLeft(2, '0');
+    rawLogs.add('[$hh:$mm:$ss] $channel: $text');
+    if (rawLogs.length > _maxRawLogs) {
+      rawLogs.removeRange(0, rawLogs.length - _maxRawLogs);
+    }
+    notifyListeners();
+  }
+
+  void clearRawLogs() {
+    rawLogs.clear();
+    notifyListeners();
+  }
+
+  /// Routing otomatis paket notify dari ESP32 berdasarkan format payload,
+  /// sehingga tetap sinkron walau UUID characteristic berbeda urutan.
+  void _onAutoPacket(List<int> value) {
+    if (value.isEmpty) return;
+    final text = utf8.decode(value, allowMalformed: true).trim();
+    if (DeviceEvent.parse(text) != null) {
+      _onLogData(value);
+    } else {
+      _onStatusData(value);
+    }
+  }
+
   void _onStatusData(List<int> value) {
     if (value.isEmpty) return;
     final text = utf8.decode(value, allowMalformed: true).trim();
+    _addRawLog('STATUS', text);
 
     if (text.startsWith('W:')) {
       final fields = <String, String>{};
@@ -438,13 +532,15 @@ class BleService extends ChangeNotifier {
       }
       final w = double.tryParse(fields['W'] ?? '');
       if (w == null || w.isNaN) return;
-      _readings.add(SensorReading(
-        w,
-        stable: fields['S'] == '1',
-        lifted: fields['L'] == '1',
-        sensorError: fields['E'] == '1',
-        battery: _lastBattery,
-      ));
+      _readings.add(
+        SensorReading(
+          w,
+          stable: fields['S'] == '1',
+          lifted: fields['L'] == '1',
+          sensorError: fields['E'] == '1',
+          battery: _lastBattery,
+        ),
+      );
       return;
     }
 
@@ -453,6 +549,7 @@ class BleService extends ChangeNotifier {
     final info = switch (text) {
       'RESETCAL_OK' => 'Kalibrasi dikembalikan ke default',
       'TARE_OK' => 'Tare berhasil',
+      'TARE_FAIL' => 'Tare gagal: sensor timbangan tidak merespons',
       'CAL_OK' => 'Kalibrasi berhasil',
       'CAL_FAIL' => 'Kalibrasi gagal: beban referensi tidak terbaca',
       'SENSOR_ERROR' => 'Sensor timbangan (HX711) tidak merespons',
@@ -466,7 +563,9 @@ class BleService extends ChangeNotifier {
 
   void _onLogData(List<int> value) {
     if (value.isEmpty) return;
-    final event = DeviceEvent.parse(utf8.decode(value, allowMalformed: true));
+    final raw = utf8.decode(value, allowMalformed: true).trim();
+    _addRawLog('LOG', raw);
+    final event = DeviceEvent.parse(raw);
     if (event != null) _events.add(event);
   }
 
@@ -476,8 +575,10 @@ class BleService extends ChangeNotifier {
     if (c == null || !isConnected) return false;
     try {
       await c.write(utf8.encode(command));
+      _addRawLog('TX', command);
       return true;
     } catch (e) {
+      _addRawLog('TX_ERR', '$command ($e)');
       notice = 'Gagal mengirim perintah: $e';
       notifyListeners();
       return false;
@@ -496,8 +597,10 @@ class BleService extends ChangeNotifier {
       _resetCalWaiter = null;
       return CalibrationResetResult.failed;
     }
-    final ok = await waiter.future
-        .timeout(const Duration(seconds: 4), onTimeout: () => false);
+    final ok = await waiter.future.timeout(
+      const Duration(seconds: 4),
+      onTimeout: () => false,
+    );
     _resetCalWaiter = null;
     return ok ? CalibrationResetResult.ok : CalibrationResetResult.unsupported;
   }

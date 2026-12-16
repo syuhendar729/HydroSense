@@ -233,18 +233,20 @@ class _ResetTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Opacity(
       opacity: enabled ? 1 : 0.5,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        decoration: BoxDecoration(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Material(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: _border),
-        ),
-        child: ListTile(
-          enabled: enabled,
-          onTap: onTap,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: _border),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: ListTile(
+            enabled: enabled,
+            onTap: onTap,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           leading: Container(
             width: 40,
             height: 40,
@@ -259,7 +261,8 @@ class _ResetTile extends StatelessWidget {
                   fontSize: 15, fontWeight: FontWeight.w600, color: _ink)),
           subtitle: Text(subtitle,
               style: const TextStyle(fontSize: 13, color: _muted)),
-          trailing: const Icon(Icons.chevron_right, color: _muted),
+            trailing: const Icon(Icons.chevron_right, color: _muted),
+          ),
         ),
       ),
     );

@@ -7,11 +7,18 @@ import 'package:hydrosense/services/notification_service.dart';
 import 'package:hydrosense/screens/history_screen.dart';
 import 'package:hydrosense/screens/reset_screen.dart';
 import 'package:hydrosense/widgets/hydro_widgets.dart';
+import 'package:hydrosense/widgets/raw_log_panel.dart';
 
 /// BleService palsu untuk test UI (BleService asli memakai plugin Bluetooth).
 class FakeBle extends ChangeNotifier implements BleService {
   @override
   bool get isConnected => false;
+
+  @override
+  final List<String> rawLogs = [];
+
+  @override
+  void clearRawLogs() => rawLogs.clear();
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -224,6 +231,31 @@ void main() {
     expect(find.text('Hubungkan ke ESP32 terlebih dahulu'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Reset semua'), 200);
     expect(find.text('Reset semua'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('RawBleLogPanel menampilkan log raw ESP32 tanpa overflow',
+      (tester) async {
+    tester.view.physicalSize = const Size(320 * 3, 640 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final ble = FakeBle();
+    ble.rawLogs.addAll([
+      '[12:43:06] TX: TIME:1765863786',
+      '[12:43:06] STATUS: W:350.0,S:1,L:0,E:0',
+      '[12:43:07] LOG: 1,1765863786,350.0,-100,MINUM,2',
+    ]);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Padding(
+          padding: const EdgeInsets.all(20),
+          child: RawBleLogPanel(ble: ble),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('ESP32 Raw Log (3)'), findsOneWidget);
+    expect(find.textContaining('STATUS: W:350.0,S:1,L:0,E:0'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
