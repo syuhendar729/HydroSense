@@ -80,10 +80,10 @@ class _StartingScreenState extends State<StartingScreen> {
 
   String? _fullBadge(bool connected, double? liveMl, int capMl) {
     if (_cal.fullDone) {
-      return 'Kapasitas botol: ${(capMl / 1000).toStringAsFixed(2)} L';
+      return 'Kapasitas botol: $capMl ml';
     }
     if (!connected || liveMl == null) return null;
-    return 'Kapasitas botol: ${(liveMl / 1000).toStringAsFixed(2)} L';
+    return 'Kapasitas botol: ${liveMl.round()} ml';
   }
 
   @override
@@ -98,7 +98,7 @@ class _StartingScreenState extends State<StartingScreen> {
           listenable: Listenable.merge([ble, _cal, controller]),
           builder: (context, _) {
             final connected = ble.isConnected;
-            final liveMl = controller.weightGrams;
+            final liveMl = controller.liveWeightGrams;
             final capMl = controller.capacityMl.round();
 
             return Column(

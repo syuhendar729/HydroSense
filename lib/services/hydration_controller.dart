@@ -36,8 +36,11 @@ class HydrationController extends ChangeNotifier {
   List<DrinkEntry> history = [];
   ReminderSettings settings = const ReminderSettings();
 
-  /// Berat air terakhir yang terbaca (gram ~ ml), setelah tare di ESP32.
+  /// Berat air stabil terakhir (gram ~ ml) untuk tampilan level botol.
   double? weightGrams;
+
+  /// Berat mentah terbaru (tidak menunggu stabil) untuk layar kalibrasi.
+  double? liveWeightGrams;
   bool sensorError = false;
   bool isStable = false;
   bool isLifted = false;
@@ -140,9 +143,13 @@ class HydrationController extends ChangeNotifier {
     isStable = r.stable;
     isLifted = r.lifted || r.weightGrams < 0;
 
-    // Saat botol diangkat (L:1) atau sensor error, pertahankan level air terakhir.
     if (!r.sensorError && !isLifted) {
-      weightGrams = r.weightGrams;
+      liveWeightGrams = r.weightGrams;
+      // Hanya perbarui level air di Beranda saat pembacaan sudah stabil (atau belum ada nilai awal)
+      // agar tidak ikut turun sesaat ketika botol baru mulai diangkat/diletakkan.
+      if (r.stable || weightGrams == null) {
+        weightGrams = r.weightGrams;
+      }
     }
     notifyListeners();
   }
