@@ -6,7 +6,7 @@ import '../theme.dart';
 import '../widgets/home_tab.dart';
 import 'history_screen.dart';
 import 'reminder_screen.dart';
-import 'reset_screen.dart';
+import 'setting_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.controller, required this.ble});
@@ -30,7 +30,7 @@ class _HomeScreenState extends State<HomeScreen> {
           HomeTab(controller: widget.controller, ble: widget.ble),
           HistoryScreen(controller: widget.controller),
           ReminderScreen(controller: widget.controller),
-          ResetScreen(controller: widget.controller, ble: widget.ble),
+          SettingScreen(controller: widget.controller, ble: widget.ble),
         ],
       ),
       bottomNavigationBar: NavigationBar(

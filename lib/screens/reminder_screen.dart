@@ -181,7 +181,6 @@ class ReminderScreen extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               const Text(
-                'Pengingat terjadwal tetap muncul walau aplikasi ditutup. '
                 'Kamu juga mendapat notifikasi seketika saat rata-rata minum '
                 'kurang dari 70 ml/jam.',
                 style: TextStyle(

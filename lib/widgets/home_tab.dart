@@ -181,20 +181,13 @@ class _LiftedBadge extends StatelessWidget {
             color: const Color(0xFFF5A524).withValues(alpha: 0.4),
           ),
         ),
-        child: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.pan_tool_alt_outlined, size: 14, color: Color(0xFF7A4B00)),
-            SizedBox(width: 6),
-            Text(
-              'Botol sedang diangkat',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFF7A4B00),
-              ),
-            ),
-          ],
+        child: const Text(
+          'Botol sedang diangkat',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF7A4B00),
+          ),
         ),
       ),
     );

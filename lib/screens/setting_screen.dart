@@ -7,8 +7,8 @@ import '../theme.dart';
 import 'log_screen.dart';
 import 'starting_screen.dart';
 
-class ResetScreen extends StatelessWidget {
-  const ResetScreen({super.key, required this.controller, required this.ble});
+class SettingScreen extends StatelessWidget {
+  const SettingScreen({super.key, required this.controller, required this.ble});
 
   final HydrationController controller;
   final BleService ble;
@@ -45,8 +45,8 @@ class ResetScreen extends StatelessWidget {
       context,
       title: 'Hapus data minum?',
       message:
-          'Semua ${controller.history.length} catatan minum akan '
-          'dihapus permanen dan tidak bisa dikembalikan.',
+          'Semua catatan minum akan dihapus permanen dan tidak bisa '
+          'dikembalikan.',
       action: 'Hapus Data',
     );
     if (!ok) return;
@@ -104,7 +104,7 @@ class ResetScreen extends StatelessWidget {
               _ActionTile(
                 icon: Icons.terminal,
                 title: 'Log debug',
-                subtitle: 'Lihat data raw BLE dari ESP32',
+                subtitle: 'Lihat data debug dari alat',
                 iconColor: AppTheme.blue,
                 iconBg: const Color(0xFFE8F2FF),
                 onTap: () => Navigator.push(
@@ -115,17 +115,14 @@ class ResetScreen extends StatelessWidget {
               _ActionTile(
                 icon: Icons.delete_outline,
                 title: 'Hapus data',
-                subtitle: controller.history.isEmpty
-                    ? 'Belum ada catatan minum'
-                    : 'Hapus ${controller.history.length} catatan minum',
+                subtitle: 'Hapus catatan riwayat minum',
                 enabled: controller.history.isNotEmpty,
                 onTap: () => _clearHistory(context),
               ),
               _ActionTile(
                 icon: Icons.restart_alt,
                 title: 'Reset keseluruhan',
-                subtitle:
-                    'Hapus semua data, reset kalibrasi, dan mulai dari awal',
+                subtitle: 'Kembali ke setelan pabrik',
                 onTap: () => _resetAll(context),
               ),
             ],
